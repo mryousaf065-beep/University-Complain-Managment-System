@@ -1,0 +1,405 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "University student or administrator profile.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Full name of the user"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "University or Google email address"
+        },
+        "studentId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "University student registration number"
+        },
+        "program": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Degree program or administrative title"
+        },
+        "department": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Academic or administrative department"
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30,
+          "description": "Contact phone number"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student", "admin"],
+          "description": "Authorization role"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Account creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last profile update timestamp"
+        }
+      },
+      "required": [
+        "uid",
+        "fullName",
+        "email",
+        "studentId",
+        "program",
+        "department",
+        "phone",
+        "role",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Elevated administrator role marker keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "University administrative department responsible for handling complaints.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "contactOffice": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "slaHours": {
+          "type": "integer"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "contactOffice", "slaHours", "description", "createdAt"]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Student grievance record with unique tracking ID, category, status, and department routing.",
+      "type": "object",
+      "properties": {
+        "trackingId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 32,
+          "pattern": "^UCMS-[0-9]{4}-[A-Z0-9]{4,8}$"
+        },
+        "studentUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "studentEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "studentIdNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Academic Issues",
+            "Teachers and Faculty",
+            "Examination Issues",
+            "Fee and Accounts",
+            "Hostel Issues",
+            "Transport Issues",
+            "Library Issues",
+            "IT and Internet Issues",
+            "Other Issues"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 5000
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["Low", "Medium", "High", "Urgent"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Under Review", "Resolved", "Rejected"]
+        },
+        "assignedDepartmentId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "assignedDepartmentName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "adminRemarks": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "attachmentUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "attachmentName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "trackingId",
+        "studentUid",
+        "studentName",
+        "studentEmail",
+        "studentIdNumber",
+        "category",
+        "title",
+        "description",
+        "priority",
+        "status",
+        "assignedDepartmentId",
+        "assignedDepartmentName",
+        "adminRemarks",
+        "attachmentUrl",
+        "attachmentName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ComplaintUpdate": {
+      "title": "ComplaintUpdate",
+      "description": "Immutable activity history log entry for a complaint.",
+      "type": "object",
+      "properties": {
+        "complaintId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["student", "admin"]
+        },
+        "oldStatus": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "newStatus": {
+          "type": "string",
+          "enum": ["Pending", "Under Review", "Resolved", "Rejected"]
+        },
+        "departmentName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "remarks": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "complaintId",
+        "actorUid",
+        "actorName",
+        "actorRole",
+        "oldStatus",
+        "newStatus",
+        "departmentName",
+        "remarks",
+        "createdAt"
+      ]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Real-time student notification triggered when complaint status or remarks change.",
+      "type": "object",
+      "properties": {
+        "recipientUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "complaintId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "trackingId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 32,
+          "pattern": "^UCMS-[0-9]{4}-[A-Z0-9]{4,8}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "message": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "newStatus": {
+          "type": "string",
+          "enum": ["Pending", "Under Review", "Resolved", "Rejected"]
+        },
+        "isRead": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "recipientUid",
+        "complaintId",
+        "trackingId",
+        "title",
+        "message",
+        "newStatus",
+        "isRead",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Registered student and administrator profiles, readable only by owner or admin."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Admin role grant records keyed by UID."
+    },
+    "/departments/{deptId}": {
+      "schema": { "$ref": "#/entities/Department" },
+      "description": "University departments available for complaint assignment."
+    },
+    "/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/Complaint" },
+      "description": "Submitted student complaints scoped to studentUid or accessible to admins."
+    },
+    "/complaints/{complaintId}/updates/{updateId}": {
+      "schema": { "$ref": "#/entities/ComplaintUpdate" },
+      "description": "Immutable activity history entries for each complaint."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Real-time notifications scoped to recipientUid."
+    }
+  }
+}

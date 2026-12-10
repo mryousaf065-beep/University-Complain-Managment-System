@@ -1,0 +1,13 @@
+node_modules/
+build/
+dist/
+coverage/
+uploads/
+.DS_Store
+*.log
+.env*
+!.env.example
+backend_fastapi/.env
+backend_fastapi/.venv/
+__pycache__/
+*.pyc

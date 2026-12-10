@@ -1,0 +1,6 @@
+{
+  "name": "UCMS — University Complaint Management System",
+  "description": "Real-time university student grievance registration, tracking, department routing, and administrative resolution portal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

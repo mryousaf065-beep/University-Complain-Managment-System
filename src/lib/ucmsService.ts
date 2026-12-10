@@ -1,0 +1,365 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  DEFAULT_DEPARTMENTS,
+  type ComplaintCategory,
+  type ComplaintPriority,
+  type ComplaintRecord,
+  type ComplaintStatus,
+  type ComplaintUpdateRecord,
+  type DepartmentRecord,
+  type UserProfile,
+} from '../types/ucms';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import { generateTrackingId } from './format';
+
+export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
+  const path = `users/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (!snap.exists()) return null;
+    return snap.data() as UserProfile;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function checkIsAdmin(uid: string, email: string | null): Promise<boolean> {
+  if (email && email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL && auth.currentUser?.emailVerified) {
+    return true;
+  }
+  const path = `admins/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'admins', uid));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
+export async function createOrUpdateUserProfile(input: {
+  uid: string;
+  email: string;
+  fullName: string;
+  studentId: string;
+  program: string;
+  department: string;
+  phone: string;
+  isExisting: boolean;
+  isAdminUser: boolean;
+}): Promise<UserProfile> {
+  const path = `users/${input.uid}`;
+  try {
+    const ref = doc(db, 'users', input.uid);
+    if (!input.isExisting) {
+      const payload = {
+        uid: input.uid,
+        fullName: input.fullName.trim().slice(0, 120),
+        email: input.email.trim().slice(0, 160),
+        studentId: input.studentId.trim().slice(0, 40),
+        program: input.program.trim().slice(0, 120),
+        department: input.department.trim().slice(0, 120),
+        phone: input.phone.trim().slice(0, 30),
+        role: input.isAdminUser ? ('admin' as const) : ('student' as const),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(ref, payload);
+      const created = await getDoc(ref);
+      return created.data() as UserProfile;
+    } else {
+      await updateDoc(ref, {
+        fullName: input.fullName.trim().slice(0, 120),
+        studentId: input.studentId.trim().slice(0, 40),
+        program: input.program.trim().slice(0, 120),
+        department: input.department.trim().slice(0, 120),
+        phone: input.phone.trim().slice(0, 30),
+        updatedAt: serverTimestamp(),
+      });
+      const updated = await getDoc(ref);
+      return updated.data() as UserProfile;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function ensureDefaultDepartments(): Promise<DepartmentRecord[]> {
+  const path = 'departments';
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(50)));
+    if (!snap.empty) {
+      return snap.docs.map((d) => d.data() as DepartmentRecord);
+    }
+    const batch = writeBatch(db);
+    for (const dept of DEFAULT_DEPARTMENTS) {
+      const ref = doc(db, path, dept.id);
+      batch.set(ref, {
+        ...dept,
+        createdAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    const seeded = await getDocs(query(collection(db, path), limit(50)));
+    return seeded.docs.map((d) => d.data() as DepartmentRecord);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function uploadAttachment(file: File): Promise<{ url: string; originalName: string }> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('You must be signed in to upload attachments.');
+  }
+  const token = await user.getIdToken();
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const response = await fetch('/api/uploads', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const errBody = (await response.json().catch(() => ({}))) as { detail?: string };
+    throw new Error(errBody.detail || 'Attachment upload failed.');
+  }
+
+  return (await response.json()) as { url: string; originalName: string };
+}
+
+export async function submitComplaint(input: {
+  profile: UserProfile;
+  category: ComplaintCategory;
+  title: string;
+  description: string;
+  priority: ComplaintPriority;
+  attachmentFile: File | null;
+}): Promise<{ complaintId: string; trackingId: string }> {
+  let attachmentUrl = '';
+  let attachmentName = '';
+
+  if (input.attachmentFile) {
+    const uploaded = await uploadAttachment(input.attachmentFile);
+    attachmentUrl = uploaded.url.slice(0, 500);
+    attachmentName = uploaded.originalName.slice(0, 200);
+  }
+
+  const complaintRef = doc(collection(db, 'complaints'));
+  const updateRef = doc(collection(db, 'complaints', complaintRef.id, 'updates'));
+  const trackingId = generateTrackingId();
+
+  const path = `complaints/${complaintRef.id}`;
+  try {
+    await setDoc(complaintRef, {
+      trackingId,
+      studentUid: input.profile.uid,
+      studentName: input.profile.fullName.slice(0, 120),
+      studentEmail: input.profile.email.slice(0, 160),
+      studentIdNumber: (input.profile.studentId || '').slice(0, 40),
+      category: input.category,
+      title: input.title.trim().slice(0, 160),
+      description: input.description.trim().slice(0, 5000),
+      priority: input.priority,
+      status: 'Pending',
+      assignedDepartmentId: '',
+      assignedDepartmentName: '',
+      adminRemarks: '',
+      attachmentUrl,
+      attachmentName,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await setDoc(updateRef, {
+      complaintId: complaintRef.id,
+      actorUid: input.profile.uid,
+      actorName: input.profile.fullName.slice(0, 120),
+      actorRole: 'student',
+      oldStatus: 'New',
+      newStatus: 'Pending',
+      departmentName: '',
+      remarks: 'Complaint submitted via student portal.',
+      createdAt: serverTimestamp(),
+    });
+
+    return { complaintId: complaintRef.id, trackingId };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateComplaintByAdmin(input: {
+  complaint: ComplaintRecord;
+  adminProfile: UserProfile;
+  newStatus: ComplaintStatus;
+  newPriority: ComplaintPriority;
+  departmentId: string;
+  departmentName: string;
+  adminRemarks: string;
+}): Promise<void> {
+  const path = `complaints/${input.complaint.id}`;
+  try {
+    const complaintRef = doc(db, 'complaints', input.complaint.id);
+    const updateRef = doc(collection(db, 'complaints', input.complaint.id, 'updates'));
+    const notifRef = doc(collection(db, 'notifications'));
+
+    const remarksTrimmed = input.adminRemarks.trim().slice(0, 2000);
+
+    await updateDoc(complaintRef, {
+      status: input.newStatus,
+      priority: input.newPriority,
+      assignedDepartmentId: input.departmentId.slice(0, 64),
+      assignedDepartmentName: input.departmentName.slice(0, 120),
+      adminRemarks: remarksTrimmed,
+      updatedAt: serverTimestamp(),
+    });
+
+    await setDoc(updateRef, {
+      complaintId: input.complaint.id,
+      actorUid: input.adminProfile.uid,
+      actorName: input.adminProfile.fullName.slice(0, 120),
+      actorRole: 'admin',
+      oldStatus: input.complaint.status,
+      newStatus: input.newStatus,
+      departmentName: input.departmentName.slice(0, 120),
+      remarks:
+        remarksTrimmed ||
+        `Status changed from ${input.complaint.status} to ${input.newStatus}.`,
+      createdAt: serverTimestamp(),
+    });
+
+    const deptSuffix = input.departmentName
+      ? ` Assigned to ${input.departmentName}.`
+      : '';
+    const notifMessage = remarksTrimmed
+      ? `${remarksTrimmed.slice(0, 380)}${deptSuffix}`
+      : `Status updated from ${input.complaint.status} to ${input.newStatus}.${deptSuffix}`;
+
+    await setDoc(notifRef, {
+      recipientUid: input.complaint.studentUid,
+      complaintId: input.complaint.id,
+      trackingId: input.complaint.trackingId,
+      title: `${input.complaint.trackingId} marked ${input.newStatus}`,
+      message: notifMessage.slice(0, 500),
+      newStatus: input.newStatus,
+      isRead: false,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function fetchComplaintUpdates(complaintId: string): Promise<ComplaintUpdateRecord[]> {
+  const path = `complaints/${complaintId}/updates`;
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(100)));
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<ComplaintUpdateRecord, 'id'>),
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function findComplaintByTrackingId(
+  trackingId: string,
+  uid: string,
+  isAdminUser: boolean,
+): Promise<ComplaintRecord | null> {
+  const path = 'complaints';
+  const normalized = trackingId.trim().toUpperCase();
+  try {
+    const q = isAdminUser
+      ? query(collection(db, path), where('trackingId', '==', normalized), limit(1))
+      : query(
+          collection(db, path),
+          where('studentUid', '==', uid),
+          where('trackingId', '==', normalized),
+          limit(1),
+        );
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    const d = snap.docs[0];
+    return {
+      id: d.id,
+      ...(d.data() as Omit<ComplaintRecord, 'id'>),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function markNotificationRead(notificationId: string): Promise<void> {
+  const path = `notifications/${notificationId}`;
+  try {
+    await updateDoc(doc(db, 'notifications', notificationId), {
+      isRead: true,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function markAllNotificationsRead(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const path = 'notifications';
+  try {
+    const batch = writeBatch(db);
+    for (const id of ids) {
+      batch.update(doc(db, 'notifications', id), { isRead: true });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function setStudentAdminRole(
+  student: UserProfile,
+  grantAdmin: boolean,
+): Promise<void> {
+  const path = `admins/${student.uid}`;
+  try {
+    const adminRef = doc(db, 'admins', student.uid);
+    const userRef = doc(db, 'users', student.uid);
+    if (grantAdmin) {
+      await setDoc(adminRef, {
+        uid: student.uid,
+        email: student.email,
+        grantedAt: serverTimestamp(),
+      });
+      await updateDoc(userRef, {
+        role: 'admin',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await deleteDoc(adminRef);
+      await updateDoc(userRef, {
+        role: 'student',
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
