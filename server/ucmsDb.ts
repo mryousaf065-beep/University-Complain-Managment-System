@@ -5,12 +5,27 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const IS_SERVERLESS = Boolean(
-  process.env.NETLIFY || process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME,
+  process.env.NETLIFY ||
+    process.env.VERCEL ||
+    process.env.AWS_LAMBDA_FUNCTION_NAME ||
+    process.env.LAMBDA_TASK_ROOT,
 );
-const DATA_DIR = IS_SERVERLESS
-  ? path.resolve(os.tmpdir(), 'ucms-data')
-  : path.resolve(process.cwd(), 'data');
-fs.mkdirSync(DATA_DIR, { recursive: true });
+
+function resolveDataDir(): string {
+  const preferred = IS_SERVERLESS
+    ? path.resolve(os.tmpdir(), 'ucms-data')
+    : path.resolve(process.cwd(), 'data');
+  try {
+    fs.mkdirSync(preferred, { recursive: true });
+    return preferred;
+  } catch {
+    const fallback = path.resolve(os.tmpdir(), 'ucms-data');
+    fs.mkdirSync(fallback, { recursive: true });
+    return fallback;
+  }
+}
+
+const DATA_DIR = resolveDataDir();
 
 const DB_PATH = path.join(DATA_DIR, 'ucms.sqlite');
 const SECRET_PATH = path.join(DATA_DIR, '.ucms_secret');

@@ -16,30 +16,40 @@ import {
 import { complaintRouter } from './complaintRoutes.ts';
 
 const IS_SERVERLESS = Boolean(
-  process.env.NETLIFY || process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME,
+  process.env.NETLIFY ||
+    process.env.VERCEL ||
+    process.env.AWS_LAMBDA_FUNCTION_NAME ||
+    process.env.LAMBDA_TASK_ROOT,
 );
-const UPLOAD_DIR = IS_SERVERLESS
-  ? path.resolve(os.tmpdir(), 'ucms-uploads')
-  : path.resolve(process.cwd(), 'uploads');
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+function resolveWritableDir(preferredSubdir: string, tmpSubdir: string): string {
+  const preferred = IS_SERVERLESS
+    ? path.resolve(os.tmpdir(), tmpSubdir)
+    : path.resolve(process.cwd(), preferredSubdir);
+  try {
+    fs.mkdirSync(preferred, { recursive: true });
+    return preferred;
+  } catch {
+    const fallback = path.resolve(os.tmpdir(), tmpSubdir);
+    fs.mkdirSync(fallback, { recursive: true });
+    return fallback;
+  }
+}
+
+const UPLOAD_DIR = resolveWritableDir('uploads', 'ucms-uploads');
 
 function resolveFirebaseProjectId(): string | undefined {
   if (process.env.FIREBASE_PROJECT_ID) {
     return process.env.FIREBASE_PROJECT_ID.trim() || undefined;
   }
-  const candidates = [
-    path.resolve(process.cwd(), 'firebase-applet-config.json'),
-    path.resolve(import.meta.dirname, '..', 'firebase-applet-config.json'),
-  ];
-  for (const candidate of candidates) {
-    try {
-      if (fs.existsSync(candidate)) {
-        const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8')) as { projectId?: string };
-        if (parsed.projectId) return parsed.projectId;
-      }
-    } catch {
-      // ignore invalid config
+  const candidate = path.resolve(process.cwd(), 'firebase-applet-config.json');
+  try {
+    if (fs.existsSync(candidate)) {
+      const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8')) as { projectId?: string };
+      if (parsed.projectId) return parsed.projectId;
     }
+  } catch {
+    // ignore invalid config
   }
   return undefined;
 }

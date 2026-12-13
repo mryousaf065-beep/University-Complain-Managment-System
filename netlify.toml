@@ -4,10 +4,12 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  AWS_LAMBDA_JS_RUNTIME = "nodejs22.x"
 
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
+  included_files = ["firebase-applet-config.json"]
 
 [[redirects]]
   from = "/api/*"
