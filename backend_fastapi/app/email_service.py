@@ -65,19 +65,47 @@ def _build_otp_content(recipient_name: str, otp: str) -> tuple[str, str, str]:
     return subject, html_body, text_body
 
 
+def _clean_env_val(raw: str, prefix: str = "") -> str:
+    val = (raw or "").strip().strip('"').strip("'")
+    if prefix and val.upper().startswith(f"{prefix.upper()}="):
+        val = val[len(prefix) + 1 :].strip().strip('"').strip("'")
+    if not val or val.startswith("MY_"):
+        return ""
+    return val
+
+
 def send_otp_email(to_email: str, recipient_name: str, otp: str) -> None:
     subject, html_body, text_body = _build_otp_content(recipient_name, otp)
-    email_from = (settings.EMAIL_FROM or settings.SMTP_USER).strip()
+    explicit_from = _clean_env_val(settings.EMAIL_FROM, "EMAIL_FROM")
+    smtp_user = _clean_env_val(settings.SMTP_USER, "SMTP_USER")
+    email_from = explicit_from or smtp_user
 
-    if settings.RESEND_API_KEY.strip():
-        if not email_from:
-            raise EmailDeliveryError("EMAIL_FROM must be set when using Resend.", 503, "EMAIL_NOT_CONFIGURED")
+    resend_key = _clean_env_val(settings.RESEND_API_KEY, "RESEND_API_KEY")
+    if resend_key.lower().startswith("bearer "):
+        resend_key = resend_key[7:].strip()
+
+    if resend_key:
+        lower_key = resend_key.lower()
+        if not resend_key.startswith("re_") or len(resend_key) < 10 or any(
+            token in lower_key for token in ("your_actual_key", "your-actual-key", "placeholder", "replace_me", "re_xxx")
+        ):
+            raise EmailDeliveryError(
+                "RESEND_API_KEY is invalid or still set to a placeholder value. Set an active Resend API key (starts with re_).",
+                503,
+                "RESEND_INVALID_API_KEY",
+            )
+        if not explicit_from or "@" not in explicit_from:
+            raise EmailDeliveryError(
+                "EMAIL_FROM is missing or invalid. Set EMAIL_FROM to an address on your verified Resend domain.",
+                503,
+                "EMAIL_NOT_CONFIGURED",
+            )
         try:
             resp = httpx.post(
                 "https://api.resend.com/emails",
-                headers={"Authorization": f"Bearer {settings.RESEND_API_KEY.strip()}"},
+                headers={"Authorization": f"Bearer {resend_key}"},
                 json={
-                    "from": email_from,
+                    "from": explicit_from,
                     "to": [to_email],
                     "subject": subject,
                     "html": html_body,
@@ -86,8 +114,27 @@ def send_otp_email(to_email: str, recipient_name: str, otp: str) -> None:
                 timeout=12.0,
             )
             if resp.status_code >= 400:
-                logger.error("Resend error %s", resp.status_code)
-                raise EmailDeliveryError("Failed to deliver OTP email via Resend.")
+                payload = {}
+                try:
+                    payload = resp.json()
+                except Exception:
+                    payload = {}
+                err_name = str(payload.get("name", "")).lower()
+                err_msg = str(payload.get("message", f"HTTP {resp.status_code}"))
+                logger.error("Resend error %s (%s): %s", resp.status_code, err_name, err_msg)
+                if "invalid_api_key" in err_name or "api key is invalid" in err_msg.lower():
+                    raise EmailDeliveryError(
+                        "Resend rejected the server RESEND_API_KEY (API key is invalid). Update RESEND_API_KEY and redeploy.",
+                        502,
+                        "RESEND_INVALID_API_KEY",
+                    )
+                if "not verified" in err_msg.lower() or "testing emails" in err_msg.lower():
+                    raise EmailDeliveryError(
+                        f"Resend rejected EMAIL_FROM: {err_msg}. Verify your domain in Resend Dashboard -> Domains.",
+                        502,
+                        "RESEND_SENDER_NOT_VERIFIED",
+                    )
+                raise EmailDeliveryError(f"Resend could not deliver the verification email: {err_msg}", 502, "EMAIL_DELIVERY_FAILED")
             return
         except httpx.RequestError as exc:
             logger.error("Resend request error: %s", exc)

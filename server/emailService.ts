@@ -19,10 +19,98 @@ interface SendOtpEmailInput {
   otp: string;
 }
 
-function isConfiguredValue(value: string | undefined): string {
-  const trimmed = (value || '').trim();
+function cleanEnvValue(value: string | undefined, envVarPrefix?: string): string {
+  let trimmed = (value || '').trim();
+  if (!trimmed) return '';
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  if (envVarPrefix && trimmed.toUpperCase().startsWith(`${envVarPrefix.toUpperCase()}=`)) {
+    trimmed = trimmed.slice(envVarPrefix.length + 1).trim();
+    if (
+      (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'"))
+    ) {
+      trimmed = trimmed.slice(1, -1).trim();
+    }
+  }
   if (!trimmed || trimmed.startsWith('MY_')) return '';
   return trimmed;
+}
+
+function normalizeResendKey(raw: string | undefined): string {
+  let key = cleanEnvValue(raw, 'RESEND_API_KEY');
+  if (/^bearer\s+/i.test(key)) {
+    key = key.replace(/^bearer\s+/i, '').trim();
+  }
+  return key;
+}
+
+function isUsableResendKey(key: string): boolean {
+  if (!key) return false;
+  if (!key.startsWith('re_') || key.length < 10) return false;
+  if (/your[_-]?actual[_-]?key|placeholder|replace[_-]?me|re_xxx|example/i.test(key)) {
+    return false;
+  }
+  return true;
+}
+
+function isValidSenderFormat(emailFrom: string): boolean {
+  if (!emailFrom) return false;
+  const match = emailFrom.match(/<([^<>]+)>/)?.[1] || emailFrom;
+  return /^[^\s@]+@(?:[^\s@.]{1,}\.)+[^\s@.]{2,}$/.test(match.trim());
+}
+
+export function getEmailConfigurationStatus(): {
+  configured: boolean;
+  provider: 'resend' | 'sendgrid' | 'smtp' | 'none';
+  hasEmailFrom: boolean;
+  resendKeyFormatValid: boolean;
+} {
+  const resendKey = normalizeResendKey(process.env.RESEND_API_KEY);
+  const sendgridKey = cleanEnvValue(process.env.SENDGRID_API_KEY, 'SENDGRID_API_KEY');
+  const smtpHost = cleanEnvValue(process.env.SMTP_HOST, 'SMTP_HOST');
+  const smtpUser = cleanEnvValue(process.env.SMTP_USER, 'SMTP_USER');
+  const smtpPass = cleanEnvValue(process.env.SMTP_PASS, 'SMTP_PASS');
+  const emailFrom = cleanEnvValue(process.env.EMAIL_FROM, 'EMAIL_FROM');
+
+  if (resendKey) {
+    const keyValid = isUsableResendKey(resendKey);
+    const fromValid = isValidSenderFormat(emailFrom);
+    return {
+      configured: keyValid && fromValid,
+      provider: 'resend',
+      hasEmailFrom: fromValid,
+      resendKeyFormatValid: keyValid,
+    };
+  }
+  if (sendgridKey) {
+    const fromValid = isValidSenderFormat(emailFrom);
+    return {
+      configured: fromValid,
+      provider: 'sendgrid',
+      hasEmailFrom: fromValid,
+      resendKeyFormatValid: false,
+    };
+  }
+  if (smtpHost) {
+    const fromValid = isValidSenderFormat(emailFrom || smtpUser);
+    return {
+      configured: Boolean(fromValid && (smtpUser ? smtpPass !== undefined : true)),
+      provider: 'smtp',
+      hasEmailFrom: fromValid,
+      resendKeyFormatValid: false,
+    };
+  }
+  return {
+    configured: false,
+    provider: 'none',
+    hasEmailFrom: isValidSenderFormat(emailFrom),
+    resendKeyFormatValid: false,
+  };
 }
 
 function escapeHtml(value: string): string {
@@ -129,19 +217,28 @@ function buildOtpEmailContent(recipientName: string, otp: string): {
 }
 
 export async function sendOtpEmail(input: SendOtpEmailInput): Promise<void> {
-  const resendKey = isConfiguredValue(process.env.RESEND_API_KEY);
-  const sendgridKey = isConfiguredValue(process.env.SENDGRID_API_KEY);
-  const smtpHost = isConfiguredValue(process.env.SMTP_HOST);
-  const smtpUser = isConfiguredValue(process.env.SMTP_USER);
-  const smtpPass = isConfiguredValue(process.env.SMTP_PASS);
-  const emailFrom = isConfiguredValue(process.env.EMAIL_FROM) || smtpUser;
+  const resendKey = normalizeResendKey(process.env.RESEND_API_KEY);
+  const sendgridKey = cleanEnvValue(process.env.SENDGRID_API_KEY, 'SENDGRID_API_KEY');
+  const smtpHost = cleanEnvValue(process.env.SMTP_HOST, 'SMTP_HOST');
+  const smtpUser = cleanEnvValue(process.env.SMTP_USER, 'SMTP_USER');
+  const smtpPass = cleanEnvValue(process.env.SMTP_PASS, 'SMTP_PASS');
+  const explicitEmailFrom = cleanEnvValue(process.env.EMAIL_FROM, 'EMAIL_FROM');
+  const emailFrom = explicitEmailFrom || smtpUser;
 
   const { subject, html, text } = buildOtpEmailContent(input.recipientName, input.otp);
 
   if (resendKey) {
-    if (!emailFrom) {
+    if (!isUsableResendKey(resendKey)) {
       throw new EmailDeliveryError(
-        'EMAIL_FROM environment variable is missing. Set EMAIL_FROM (for example: UCMS Portal <no-reply@managmentsystem.online>) alongside RESEND_API_KEY.',
+        'RESEND_API_KEY is invalid or still set to a placeholder value. Set your real active Resend API key (starts with re_) in your server environment variables and redeploy.',
+        503,
+        'RESEND_INVALID_API_KEY',
+      );
+    }
+
+    if (!explicitEmailFrom || !isValidSenderFormat(explicitEmailFrom)) {
+      throw new EmailDeliveryError(
+        'EMAIL_FROM is missing or invalid. Set EMAIL_FROM to an address on your verified Resend domain (for example: UCMS Portal <no-reply@managmentsystem.online>) and redeploy.',
         503,
         'EMAIL_NOT_CONFIGURED',
       );
@@ -150,7 +247,7 @@ export async function sendOtpEmail(input: SendOtpEmailInput): Promise<void> {
     const resend = new Resend(resendKey);
     try {
       const { error } = await resend.emails.send({
-        from: emailFrom,
+        from: explicitEmailFrom,
         to: [input.toEmail],
         subject,
         html,
@@ -158,9 +255,48 @@ export async function sendOtpEmail(input: SendOtpEmailInput): Promise<void> {
       });
 
       if (error) {
-        console.error('Resend API rejected email:', error.name, error.message);
+        const errorName = String(error.name || '').toLowerCase();
+        const errorMsg = String(error.message || 'Unknown Resend error');
+        const lowerMsg = errorMsg.toLowerCase();
+        console.error('Resend API rejected email:', error.name, errorMsg);
+
+        if (
+          errorName.includes('invalid_api_key') ||
+          errorName.includes('missing_api_key') ||
+          lowerMsg.includes('api key is invalid') ||
+          lowerMsg.includes('invalid api key') ||
+          lowerMsg.includes('unauthorized')
+        ) {
+          throw new EmailDeliveryError(
+            'Resend rejected the server RESEND_API_KEY (API key is invalid). Update RESEND_API_KEY in your hosting environment variables with an active key from Resend and redeploy.',
+            502,
+            'RESEND_INVALID_API_KEY',
+          );
+        }
+
+        if (
+          lowerMsg.includes('not verified') ||
+          lowerMsg.includes('testing emails') ||
+          lowerMsg.includes('domain') ||
+          lowerMsg.includes('sender')
+        ) {
+          throw new EmailDeliveryError(
+            `Resend rejected the EMAIL_FROM sender address: ${errorMsg}. Verify your domain in Resend Dashboard -> Domains and use an address on that verified domain.`,
+            502,
+            'RESEND_SENDER_NOT_VERIFIED',
+          );
+        }
+
+        if (errorName.includes('rate_limit') || lowerMsg.includes('rate limit')) {
+          throw new EmailDeliveryError(
+            'Resend rate limit reached temporarily. Please wait a moment and try again.',
+            429,
+            'RESEND_RATE_LIMITED',
+          );
+        }
+
         throw new EmailDeliveryError(
-          `Resend could not deliver the verification email: ${error.message}`,
+          `Resend could not deliver the verification email (${error.name || 'delivery_error'}): ${errorMsg}`,
           502,
           'EMAIL_DELIVERY_FAILED',
         );
@@ -178,7 +314,7 @@ export async function sendOtpEmail(input: SendOtpEmailInput): Promise<void> {
   }
 
   if (sendgridKey) {
-    if (!emailFrom) {
+    if (!explicitEmailFrom || !isValidSenderFormat(explicitEmailFrom)) {
       throw new EmailDeliveryError(
         'EMAIL_FROM must be configured when using SendGrid.',
         503,

@@ -14,6 +14,7 @@ import {
   verifySameOriginCsrf,
 } from './authRoutes.ts';
 import { complaintRouter } from './complaintRoutes.ts';
+import { getEmailConfigurationStatus } from './emailService.ts';
 
 const IS_SERVERLESS = Boolean(
   process.env.NETLIFY ||
@@ -260,15 +261,13 @@ export function createApiApp(): Express {
   });
 
   app.get('/api/health', (_req, res) => {
-    const emailConfigured = Boolean(
-      (process.env.RESEND_API_KEY && process.env.EMAIL_FROM) ||
-        (process.env.SENDGRID_API_KEY && process.env.EMAIL_FROM) ||
-        (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
-    );
+    const emailStatus = getEmailConfigurationStatus();
     res.json({
       status: 'ok',
       service: 'ucms-server',
-      emailConfigured,
+      emailConfigured: emailStatus.configured,
+      emailProvider: emailStatus.provider,
+      hasEmailFrom: emailStatus.hasEmailFrom,
     });
   });
 
