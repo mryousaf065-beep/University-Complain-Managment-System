@@ -1,10 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { collection, limit, onSnapshot, query } from 'firebase/firestore';
 import { ExternalLink, FileText, Search } from 'lucide-react';
 import { PriorityLabel, StatusLabel } from '../components/StatusBadge';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { formatDateTime, formatErrorMessage, toMillis } from '../lib/format';
-import { findComplaintByTrackingId } from '../lib/ucmsService';
+import { formatDateTime, formatErrorMessage } from '../lib/format';
+import { findComplaintByTrackingId, subscribeToComplaintUpdates } from '../lib/ucmsService';
 import type { ComplaintRecord, ComplaintUpdateRecord } from '../types/ucms';
 
 interface ComplaintTrackingPageProps {
@@ -52,30 +50,13 @@ export function ComplaintTrackingPage({
     }
   }, [complaints, selected?.id]);
 
-  // Subscribe to real-time activity history subcollection
+  // Subscribe to real-time activity history
   useEffect(() => {
     if (!selected) {
       setUpdates([]);
       return;
     }
-    const path = `complaints/${selected.id}/updates`;
-    const q = query(collection(db, path), limit(100));
-    const unsubscribe = onSnapshot(
-      q,
-      (snap) => {
-        const items = snap.docs
-          .map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<ComplaintUpdateRecord, 'id'>),
-          }))
-          .sort((a, b) => toMillis(a.createdAt) - toMillis(b.createdAt));
-        setUpdates(items);
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, path);
-      },
-    );
-    return unsubscribe;
+    return subscribeToComplaintUpdates(selected.id, setUpdates);
   }, [selected?.id]);
 
   const handleLookup = async (e: FormEvent) => {

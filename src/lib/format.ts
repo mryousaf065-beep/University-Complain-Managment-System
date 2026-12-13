@@ -1,8 +1,21 @@
-import type { Timestamp } from 'firebase/firestore';
+import type { TimestampValue } from '../types/ucms';
 
-export function formatDateTime(ts?: Timestamp | null): string {
-  if (!ts) return 'Just now';
-  const date = ts.toDate();
+function parseDate(ts?: TimestampValue): Date | null {
+  if (!ts) return null;
+  if (ts instanceof Date) return Number.isNaN(ts.getTime()) ? null : ts;
+  if (typeof ts === 'string') {
+    const parsed = new Date(ts);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  if (typeof ts === 'object' && typeof ts.toDate === 'function') {
+    return ts.toDate();
+  }
+  return null;
+}
+
+export function formatDateTime(ts?: TimestampValue): string {
+  const date = parseDate(ts);
+  if (!date) return 'Just now';
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
@@ -12,9 +25,9 @@ export function formatDateTime(ts?: Timestamp | null): string {
   }).format(date);
 }
 
-export function formatShortDate(ts?: Timestamp | null): string {
-  if (!ts) return '—';
-  const date = ts.toDate();
+export function formatShortDate(ts?: TimestampValue): string {
+  const date = parseDate(ts);
+  if (!date) return '—';
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
@@ -22,8 +35,9 @@ export function formatShortDate(ts?: Timestamp | null): string {
   }).format(date);
 }
 
-export function toMillis(ts?: Timestamp | null): number {
-  return ts ? ts.toMillis() : Date.now();
+export function toMillis(ts?: TimestampValue): number {
+  const date = parseDate(ts);
+  return date ? date.getTime() : Date.now();
 }
 
 export function generateTrackingId(): string {

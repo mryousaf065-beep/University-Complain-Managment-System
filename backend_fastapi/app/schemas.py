@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Literal
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 
 CategoryType = Literal[
     "Academic Issues",
@@ -22,10 +22,33 @@ class StudentRegisterRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
+    confirm_password: str | None = Field(default=None, min_length=8, max_length=128)
     student_id: str = Field(min_length=3, max_length=40)
-    program: str = Field(min_length=2, max_length=120)
+    program: str = Field(default="University Degree Program", min_length=2, max_length=120)
     department: str = Field(min_length=2, max_length=120)
     phone: str = Field(default="", max_length=30)
+
+    @model_validator(mode="after")
+    def validate_passwords(self):
+        if self.confirm_password is not None and self.password != self.confirm_password:
+            raise ValueError("Password and Confirm Password do not match.")
+        return self
+
+
+class VerifyOtpRequest(BaseModel):
+    email: EmailStr
+    otp: str = Field(pattern=r"^\d{6}$")
+
+
+class ResendOtpRequest(BaseModel):
+    email: EmailStr
+
+
+class OtpDispatchResponse(BaseModel):
+    message: str
+    email: EmailStr
+    expires_in_seconds: int = 300
+    resend_cooldown_seconds: int = 60
 
 
 class LoginRequest(BaseModel):
@@ -42,6 +65,7 @@ class UserOut(BaseModel):
     department: str | None
     phone: str | None
     role: Literal["student", "admin"]
+    email_verified: bool
     created_at: datetime
 
     model_config = {"from_attributes": True}

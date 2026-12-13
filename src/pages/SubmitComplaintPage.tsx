@@ -15,6 +15,7 @@ interface SubmitComplaintPageProps {
   profile: UserProfile;
   onNavigate: (view: AppView) => void;
   onInspectComplaint: (trackingId: string) => void;
+  onDataRefresh?: () => void;
 }
 
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -24,6 +25,7 @@ export function SubmitComplaintPage({
   profile,
   onNavigate,
   onInspectComplaint,
+  onDataRefresh,
 }: SubmitComplaintPageProps) {
   const [category, setCategory] = useState<ComplaintCategory>(COMPLAINT_CATEGORIES[0]);
   const [priority, setPriority] = useState<ComplaintPriority>('Medium');
@@ -77,6 +79,7 @@ export function SubmitComplaintPage({
         priority,
         attachmentFile: file,
       });
+      onDataRefresh?.();
       setSubmittedTrackingId(result.trackingId);
       setTitle('');
       setDescription('');

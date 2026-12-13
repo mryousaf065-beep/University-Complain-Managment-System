@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -21,10 +22,53 @@ import {
   type ComplaintStatus,
   type ComplaintUpdateRecord,
   type DepartmentRecord,
+  type NotificationRecord,
   type UserProfile,
 } from '../types/ucms';
+import { apiUrl } from './apiBase';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
-import { generateTrackingId } from './format';
+import { generateTrackingId, toMillis } from './format';
+
+async function sessionApiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetch(apiUrl(url), {
+    ...options,
+    credentials: 'include',
+    headers: {
+      ...(options.body && !(options.body instanceof FormData)
+        ? { 'Content-Type': 'application/json' }
+        : {}),
+      ...(options.headers || {}),
+    },
+  });
+  const payload = (await response.json().catch(() => ({}))) as T & { detail?: string };
+  if (!response.ok) {
+    throw new Error(payload.detail || 'Request failed.');
+  }
+  return payload;
+}
+
+function isUsingSessionApi(): boolean {
+  return !auth.currentUser;
+}
+
+export async function fetchSessionPortalData(isAdminUser: boolean): Promise<{
+  complaints: ComplaintRecord[];
+  notifications: NotificationRecord[];
+  departments: DepartmentRecord[];
+  users: UserProfile[];
+}> {
+  const [complaints, departments, notifications, users] = await Promise.all([
+    sessionApiFetch<ComplaintRecord[]>('/api/complaints'),
+    sessionApiFetch<DepartmentRecord[]>('/api/departments'),
+    isAdminUser
+      ? Promise.resolve<NotificationRecord[]>([])
+      : sessionApiFetch<NotificationRecord[]>('/api/notifications'),
+    isAdminUser
+      ? sessionApiFetch<UserProfile[]>('/api/admin/students')
+      : Promise.resolve<UserProfile[]>([]),
+  ]);
+  return { complaints, notifications, departments, users };
+}
 
 export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
   const path = `users/${uid}`;
@@ -121,19 +165,20 @@ export async function ensureDefaultDepartments(): Promise<DepartmentRecord[]> {
 }
 
 export async function uploadAttachment(file: File): Promise<{ url: string; originalName: string }> {
-  const user = auth.currentUser;
-  if (!user) {
-    throw new Error('You must be signed in to upload attachments.');
-  }
-  const token = await user.getIdToken();
   const formData = new FormData();
   formData.append('file', file);
 
-  const response = await fetch('/api/uploads', {
+  const user = auth.currentUser;
+  const headers: Record<string, string> = {};
+  if (user) {
+    const token = await user.getIdToken();
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(apiUrl('/api/uploads'), {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
+    credentials: 'include',
+    headers,
     body: formData,
   });
 
@@ -142,7 +187,11 @@ export async function uploadAttachment(file: File): Promise<{ url: string; origi
     throw new Error(errBody.detail || 'Attachment upload failed.');
   }
 
-  return (await response.json()) as { url: string; originalName: string };
+  const uploaded = (await response.json()) as { url: string; originalName: string };
+  return {
+    ...uploaded,
+    url: uploaded.url.startsWith('/') ? apiUrl(uploaded.url) : uploaded.url,
+  };
 }
 
 export async function submitComplaint(input: {
@@ -160,6 +209,20 @@ export async function submitComplaint(input: {
     const uploaded = await uploadAttachment(input.attachmentFile);
     attachmentUrl = uploaded.url.slice(0, 500);
     attachmentName = uploaded.originalName.slice(0, 200);
+  }
+
+  if (isUsingSessionApi()) {
+    return sessionApiFetch<{ complaintId: string; trackingId: string }>('/api/complaints', {
+      method: 'POST',
+      body: JSON.stringify({
+        category: input.category,
+        title: input.title.trim(),
+        description: input.description.trim(),
+        priority: input.priority,
+        attachmentUrl,
+        attachmentName,
+      }),
+    });
   }
 
   const complaintRef = doc(collection(db, 'complaints'));
@@ -215,6 +278,20 @@ export async function updateComplaintByAdmin(input: {
   departmentName: string;
   adminRemarks: string;
 }): Promise<void> {
+  if (isUsingSessionApi()) {
+    await sessionApiFetch(`/api/admin/complaints/${encodeURIComponent(input.complaint.id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        newStatus: input.newStatus,
+        newPriority: input.newPriority,
+        departmentId: input.departmentId,
+        departmentName: input.departmentName,
+        adminRemarks: input.adminRemarks,
+      }),
+    });
+    return;
+  }
+
   const path = `complaints/${input.complaint.id}`;
   try {
     const complaintRef = doc(db, 'complaints', input.complaint.id);
@@ -268,17 +345,52 @@ export async function updateComplaintByAdmin(input: {
   }
 }
 
-export async function fetchComplaintUpdates(complaintId: string): Promise<ComplaintUpdateRecord[]> {
-  const path = `complaints/${complaintId}/updates`;
-  try {
-    const snap = await getDocs(query(collection(db, path), limit(100)));
-    return snap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Omit<ComplaintUpdateRecord, 'id'>),
-    }));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+export function subscribeToComplaintUpdates(
+  complaintId: string,
+  onData: (rows: ComplaintUpdateRecord[]) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  if (isUsingSessionApi()) {
+    let active = true;
+    const load = () => {
+      sessionApiFetch<ComplaintUpdateRecord[]>(
+        `/api/complaints/${encodeURIComponent(complaintId)}/updates`,
+      )
+        .then((rows) => {
+          if (active) {
+            onData([...rows].sort((a, b) => toMillis(a.createdAt) - toMillis(b.createdAt)));
+          }
+        })
+        .catch((err) => {
+          if (active && onError) onError(err);
+        });
+    };
+    load();
+    const timer = window.setInterval(load, 8000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }
+
+  const path = `complaints/${complaintId}/updates`;
+  const q = query(collection(db, path), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ComplaintUpdateRecord, 'id'>),
+        }))
+        .sort((a, b) => toMillis(a.createdAt) - toMillis(b.createdAt));
+      onData(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
 }
 
 export async function findComplaintByTrackingId(
@@ -286,8 +398,21 @@ export async function findComplaintByTrackingId(
   uid: string,
   isAdminUser: boolean,
 ): Promise<ComplaintRecord | null> {
-  const path = 'complaints';
   const normalized = trackingId.trim().toUpperCase();
+  if (isUsingSessionApi()) {
+    try {
+      return await sessionApiFetch<ComplaintRecord>(
+        `/api/complaints/track/${encodeURIComponent(normalized)}`,
+      );
+    } catch (err) {
+      if (err instanceof Error && err.message.toLowerCase().includes('no complaint found')) {
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  const path = 'complaints';
   try {
     const q = isAdminUser
       ? query(collection(db, path), where('trackingId', '==', normalized), limit(1))
@@ -310,6 +435,13 @@ export async function findComplaintByTrackingId(
 }
 
 export async function markNotificationRead(notificationId: string): Promise<void> {
+  if (isUsingSessionApi()) {
+    await sessionApiFetch(`/api/notifications/${encodeURIComponent(notificationId)}/read`, {
+      method: 'PATCH',
+    });
+    return;
+  }
+
   const path = `notifications/${notificationId}`;
   try {
     await updateDoc(doc(db, 'notifications', notificationId), {
@@ -322,6 +454,11 @@ export async function markNotificationRead(notificationId: string): Promise<void
 
 export async function markAllNotificationsRead(ids: string[]): Promise<void> {
   if (ids.length === 0) return;
+  if (isUsingSessionApi()) {
+    await sessionApiFetch('/api/notifications/read-all', { method: 'POST' });
+    return;
+  }
+
   const path = 'notifications';
   try {
     const batch = writeBatch(db);
@@ -338,6 +475,14 @@ export async function setStudentAdminRole(
   student: UserProfile,
   grantAdmin: boolean,
 ): Promise<void> {
+  if (isUsingSessionApi()) {
+    await sessionApiFetch(`/api/admin/students/${encodeURIComponent(student.uid)}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ grantAdmin }),
+    });
+    return;
+  }
+
   const path = `admins/${student.uid}`;
   try {
     const adminRef = doc(db, 'admins', student.uid);

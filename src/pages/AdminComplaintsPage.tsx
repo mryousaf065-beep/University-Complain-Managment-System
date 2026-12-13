@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { collection, limit, onSnapshot, query } from 'firebase/firestore';
 import { CheckCircle2, ExternalLink, FileText, Search } from 'lucide-react';
 import { PriorityLabel, StatusLabel } from '../components/StatusBadge';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { formatDateTime, formatErrorMessage, toMillis } from '../lib/format';
-import { updateComplaintByAdmin } from '../lib/ucmsService';
+import { formatDateTime, formatErrorMessage } from '../lib/format';
+import { subscribeToComplaintUpdates, updateComplaintByAdmin } from '../lib/ucmsService';
 import {
   COMPLAINT_CATEGORIES,
   COMPLAINT_PRIORITIES,
@@ -22,6 +20,7 @@ interface AdminComplaintsPageProps {
   departments: DepartmentRecord[];
   adminProfile: UserProfile;
   initialComplaintId: string | null;
+  onDataRefresh?: () => void;
 }
 
 export function AdminComplaintsPage({
@@ -29,6 +28,7 @@ export function AdminComplaintsPage({
   departments,
   adminProfile,
   initialComplaintId,
+  onDataRefresh,
 }: AdminComplaintsPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -87,22 +87,7 @@ export function AdminComplaintsPage({
       setUpdates([]);
       return;
     }
-    const path = `complaints/${selected.id}/updates`;
-    const q = query(collection(db, path), limit(100));
-    const unsubscribe = onSnapshot(
-      q,
-      (snap) => {
-        const rows = snap.docs
-          .map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<ComplaintUpdateRecord, 'id'>),
-          }))
-          .sort((a, b) => toMillis(a.createdAt) - toMillis(b.createdAt));
-        setUpdates(rows);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, path),
-    );
-    return unsubscribe;
+    return subscribeToComplaintUpdates(selected.id, setUpdates);
   }, [selected?.id]);
 
   const applyUpdate = async (targetStatus: ComplaintStatus) => {
@@ -123,6 +108,7 @@ export function AdminComplaintsPage({
         departmentName: dept?.name || '',
         adminRemarks: editRemarks,
       });
+      onDataRefresh?.();
       setSaveMessage(
         `Complaint updated to "${targetStatus}" and live notification sent to student.`,
       );

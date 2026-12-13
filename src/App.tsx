@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PortalSidebar } from './components/PortalSidebar';
+import { fetchSessionMe, logoutSession } from './lib/authApi';
 import { auth, db, handleFirestoreError, OperationType } from './lib/firebase';
 import { toMillis } from './lib/format';
 import {
   checkIsAdmin,
   ensureDefaultDepartments,
+  fetchSessionPortalData,
   fetchUserProfile,
 } from './lib/ucmsService';
 import { AdminComplaintsPage } from './pages/AdminComplaintsPage';
@@ -28,10 +30,12 @@ import type {
 } from './types/ucms';
 
 function UCMSWorkspace() {
-  const [authReady, setAuthReady] = useState(false);
+  const [cookieAuthChecked, setCookieAuthChecked] = useState(false);
+  const [firebaseAuthChecked, setFirebaseAuthChecked] = useState(false);
+  const [sessionUser, setSessionUser] = useState<UserProfile | null>(null);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [firebaseProfile, setFirebaseProfile] = useState<UserProfile | null>(null);
+  const [firebaseIsAdmin, setFirebaseIsAdmin] = useState(false);
   const [currentView, setCurrentView] = useState<AppView>('landing');
 
   const [complaints, setComplaints] = useState<ComplaintRecord[]>([]);
@@ -43,18 +47,45 @@ function UCMSWorkspace() {
   const [activeTrackingId, setActiveTrackingId] = useState('');
   const [selectedAdminComplaintId, setSelectedAdminComplaintId] = useState<string | null>(null);
 
-  // 1. Auth Readiness Gate
+  const authReady = cookieAuthChecked && firebaseAuthChecked;
+  const activeProfile = sessionUser ?? (firebaseUser ? firebaseProfile : null);
+  const activeIsAdmin = sessionUser ? sessionUser.role === 'admin' : firebaseIsAdmin;
+  const activeUid = sessionUser?.uid || firebaseUser?.uid || '';
+  const isAuthenticated = Boolean(sessionUser || (firebaseUser && firebaseProfile));
+
+  // 1a. Hydrate HTTP-only Cookie Session on load
+  useEffect(() => {
+    let mounted = true;
+    fetchSessionMe()
+      .then((res) => {
+        if (!mounted) return;
+        if (res.authenticated && res.user) {
+          setSessionUser(res.user);
+          setCurrentView((prev) => {
+            if (prev === 'auth' || prev === 'landing') {
+              return res.user!.role === 'admin' ? 'admin-dashboard' : 'student-dashboard';
+            }
+            return prev;
+          });
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (mounted) setCookieAuthChecked(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // 1b. Hydrate Firebase Auth State (Google Sign-In preserved)
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (!user) {
-        setProfile(null);
-        setIsAdmin(false);
-        setComplaints([]);
-        setNotifications([]);
-        setDepartments([]);
-        setAllUsers([]);
-        setAuthReady(true);
+        setFirebaseProfile(null);
+        setFirebaseIsAdmin(false);
+        setFirebaseAuthChecked(true);
         return;
       }
 
@@ -63,8 +94,8 @@ function UCMSWorkspace() {
           checkIsAdmin(user.uid, user.email),
           fetchUserProfile(user.uid),
         ]);
-        setIsAdmin(adminFlag);
-        setProfile(existingProfile);
+        setFirebaseIsAdmin(adminFlag);
+        setFirebaseProfile(existingProfile);
 
         if (adminFlag) {
           void ensureDefaultDepartments().then((depts) => setDepartments(depts));
@@ -80,19 +111,45 @@ function UCMSWorkspace() {
       } catch (err) {
         console.error('Auth hydration error:', err);
       } finally {
-        setAuthReady(true);
+        setFirebaseAuthChecked(true);
       }
     });
     return unsubscribe;
   }, []);
 
-  // 2. Real-Time Complaints Listener (Strict Role Scoping)
+  // 2a. Session Cookie Portal Data Loader & Refresh
+  const refreshSessionData = useCallback(async () => {
+    if (!sessionUser) return;
+    try {
+      const data = await fetchSessionPortalData(sessionUser.role === 'admin');
+      setComplaints(data.complaints);
+      setDepartments(data.departments);
+      setNotifications(data.notifications);
+      setAllUsers(data.users);
+    } catch (err) {
+      console.error('Session data sync error:', err);
+    } finally {
+      setLoadingData(false);
+    }
+  }, [sessionUser?.uid, sessionUser?.role]);
+
   useEffect(() => {
-    if (!authReady || !firebaseUser || !profile) return;
+    if (!authReady || !sessionUser) return;
+    setLoadingData(true);
+    void refreshSessionData();
+    const interval = window.setInterval(() => {
+      void refreshSessionData();
+    }, 10000);
+    return () => window.clearInterval(interval);
+  }, [authReady, sessionUser?.uid, refreshSessionData]);
+
+  // 2b. Real-Time Firestore Listeners for Firebase-authenticated users
+  useEffect(() => {
+    if (!authReady || sessionUser || !firebaseUser || !firebaseProfile) return;
     setLoadingData(true);
 
     const path = 'complaints';
-    const q = isAdmin
+    const q = firebaseIsAdmin
       ? query(collection(db, path), limit(100))
       : query(collection(db, path), where('studentUid', '==', firebaseUser.uid), limit(100));
 
@@ -115,11 +172,10 @@ function UCMSWorkspace() {
     );
 
     return unsubscribe;
-  }, [authReady, firebaseUser?.uid, profile?.uid, isAdmin]);
+  }, [authReady, sessionUser, firebaseUser?.uid, firebaseProfile?.uid, firebaseIsAdmin]);
 
-  // 3. Real-Time Student Notifications Listener
   useEffect(() => {
-    if (!authReady || !firebaseUser || !profile || isAdmin) return;
+    if (!authReady || sessionUser || !firebaseUser || !firebaseProfile || firebaseIsAdmin) return;
     const path = 'notifications';
     const q = query(
       collection(db, path),
@@ -140,11 +196,10 @@ function UCMSWorkspace() {
       (error) => handleFirestoreError(error, OperationType.LIST, path),
     );
     return unsubscribe;
-  }, [authReady, firebaseUser?.uid, profile?.uid, isAdmin]);
+  }, [authReady, sessionUser, firebaseUser?.uid, firebaseProfile?.uid, firebaseIsAdmin]);
 
-  // 4. Admin-only Real-Time Users & Departments Listeners
   useEffect(() => {
-    if (!authReady || !firebaseUser || !profile || !isAdmin) return;
+    if (!authReady || sessionUser || !firebaseUser || !firebaseProfile || !firebaseIsAdmin) return;
 
     const unsubUsers = onSnapshot(
       query(collection(db, 'users'), limit(100)),
@@ -169,14 +224,34 @@ function UCMSWorkspace() {
       unsubUsers();
       unsubDepts();
     };
-  }, [authReady, firebaseUser?.uid, profile?.uid, isAdmin]);
+  }, [authReady, sessionUser, firebaseUser?.uid, firebaseProfile?.uid, firebaseIsAdmin]);
+
+  const handleSessionAuthenticated = (user: UserProfile) => {
+    setSessionUser(user);
+    setCurrentView(user.role === 'admin' ? 'admin-dashboard' : 'student-dashboard');
+  };
+
+  const handleLogout = async () => {
+    await logoutSession();
+    if (auth.currentUser) {
+      await signOut(auth).catch(() => undefined);
+    }
+    setSessionUser(null);
+    setFirebaseProfile(null);
+    setFirebaseIsAdmin(false);
+    setComplaints([]);
+    setNotifications([]);
+    setDepartments([]);
+    setAllUsers([]);
+    setCurrentView('auth');
+  };
 
   const handleNavigate = (view: AppView) => {
     if (view === 'landing' || view === 'api-docs' || view === 'auth') {
       setCurrentView(view);
       return;
     }
-    if (!firebaseUser || !profile) {
+    if (!isAuthenticated) {
       setCurrentView('auth');
       return;
     }
@@ -184,7 +259,7 @@ function UCMSWorkspace() {
       (view === 'admin-dashboard' ||
         view === 'admin-complaints' ||
         view === 'admin-students') &&
-      !isAdmin
+      !activeIsAdmin
     ) {
       setCurrentView('student-dashboard');
       return;
@@ -214,36 +289,39 @@ function UCMSWorkspace() {
     return (
       <LandingPage
         onNavigate={handleNavigate}
-        isSignedIn={Boolean(firebaseUser && profile)}
-        isAdmin={isAdmin}
+        isSignedIn={isAuthenticated}
+        isAdmin={activeIsAdmin}
       />
     );
   }
 
-  if (currentView === 'api-docs' && (!firebaseUser || !profile)) {
+  if (currentView === 'api-docs' && !isAuthenticated) {
     return <ApiDocsPage onBack={handleNavigate} isInsidePortal={false} />;
   }
 
-  if (currentView === 'auth' || !firebaseUser || !profile) {
+  if (currentView === 'auth' || !isAuthenticated || !activeProfile) {
     return (
       <AuthPage
         firebaseUser={firebaseUser}
-        profile={profile}
-        isAdmin={isAdmin}
-        onProfileSaved={(saved) => setProfile(saved)}
+        profile={firebaseProfile}
+        isAdmin={firebaseIsAdmin}
+        onProfileSaved={(saved) => setFirebaseProfile(saved)}
+        onSessionAuthenticated={handleSessionAuthenticated}
         onNavigate={handleNavigate}
       />
     );
   }
 
   const unreadNotifications = notifications.filter((n) => !n.isRead).length;
+  const sessionRefreshProp = sessionUser ? () => void refreshSessionData() : undefined;
 
   return (
     <PortalSidebar
       currentView={currentView}
       onNavigate={handleNavigate}
-      profile={profile}
-      isAdmin={isAdmin}
+      onLogout={handleLogout}
+      profile={activeProfile}
+      isAdmin={activeIsAdmin}
       unreadNotifications={unreadNotifications}
     >
       {currentView === 'student-dashboard' && (
@@ -253,14 +331,16 @@ function UCMSWorkspace() {
           loading={loadingData}
           onNavigate={handleNavigate}
           onInspectComplaint={handleInspectComplaint}
+          onDataRefresh={sessionRefreshProp}
         />
       )}
 
       {currentView === 'submit-complaint' && (
         <SubmitComplaintPage
-          profile={profile}
+          profile={activeProfile}
           onNavigate={handleNavigate}
           onInspectComplaint={handleInspectComplaint}
+          onDataRefresh={sessionRefreshProp}
         />
       )}
 
@@ -268,37 +348,40 @@ function UCMSWorkspace() {
         <ComplaintTrackingPage
           initialTrackingId={activeTrackingId}
           complaints={complaints}
-          uid={firebaseUser.uid}
-          isAdmin={isAdmin}
+          uid={activeUid}
+          isAdmin={activeIsAdmin}
         />
       )}
 
-      {currentView === 'admin-dashboard' && isAdmin && (
+      {currentView === 'admin-dashboard' && activeIsAdmin && (
         <AdminDashboardPage
           complaints={complaints}
           departments={departments}
-          adminProfile={profile}
+          adminProfile={activeProfile}
           studentsCount={allUsers.filter((u) => u.role === 'student').length}
           loading={loadingData}
           onNavigate={handleNavigate}
           onSelectComplaintForManage={handleSelectComplaintForManage}
+          onDataRefresh={sessionRefreshProp}
         />
       )}
 
-      {currentView === 'admin-complaints' && isAdmin && (
+      {currentView === 'admin-complaints' && activeIsAdmin && (
         <AdminComplaintsPage
           complaints={complaints}
           departments={departments}
-          adminProfile={profile}
+          adminProfile={activeProfile}
           initialComplaintId={selectedAdminComplaintId}
+          onDataRefresh={sessionRefreshProp}
         />
       )}
 
-      {currentView === 'admin-students' && isAdmin && (
+      {currentView === 'admin-students' && activeIsAdmin && (
         <AdminStudentsPage
           users={allUsers}
           complaints={complaints}
-          currentAdminUid={firebaseUser.uid}
+          currentAdminUid={activeUid}
+          onDataRefresh={sessionRefreshProp}
         />
       )}
 

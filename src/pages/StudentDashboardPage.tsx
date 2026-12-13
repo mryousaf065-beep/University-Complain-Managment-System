@@ -17,6 +17,7 @@ interface StudentDashboardPageProps {
   loading: boolean;
   onNavigate: (view: AppView) => void;
   onInspectComplaint: (trackingId: string) => void;
+  onDataRefresh?: () => void;
 }
 
 export function StudentDashboardPage({
@@ -25,6 +26,7 @@ export function StudentDashboardPage({
   loading,
   onNavigate,
   onInspectComplaint,
+  onDataRefresh,
 }: StudentDashboardPageProps) {
   const [statusFilter, setStatusFilter] = useState<'All' | ComplaintStatus>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -114,7 +116,7 @@ export function StudentDashboardPage({
             {unreadIds.length > 0 && (
               <button
                 type="button"
-                onClick={() => void markAllNotificationsRead(unreadIds)}
+                onClick={() => void markAllNotificationsRead(unreadIds).then(() => onDataRefresh?.())}
                 className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5" />
@@ -133,7 +135,7 @@ export function StudentDashboardPage({
                 <button
                   type="button"
                   onClick={() => {
-                    if (!notif.isRead) void markNotificationRead(notif.id);
+                    if (!notif.isRead) void markNotificationRead(notif.id).then(() => onDataRefresh?.());
                     onInspectComplaint(notif.trackingId);
                   }}
                   className="text-left flex-1 min-w-0 cursor-pointer"
@@ -152,7 +154,7 @@ export function StudentDashboardPage({
                 {!notif.isRead && (
                   <button
                     type="button"
-                    onClick={() => void markNotificationRead(notif.id)}
+                    onClick={() => void markNotificationRead(notif.id).then(() => onDataRefresh?.())}
                     className="text-xs text-blue-700 hover:text-blue-800 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Mark read

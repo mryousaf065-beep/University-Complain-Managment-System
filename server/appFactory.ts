@@ -1,0 +1,325 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth, type Auth } from 'firebase-admin/auth';
+import multer from 'multer';
+import {
+  authRouter,
+  getAllowedCorsOrigins,
+  getAuthenticatedSession,
+  verifySameOriginCsrf,
+} from './authRoutes.ts';
+import { complaintRouter } from './complaintRoutes.ts';
+
+const IS_SERVERLESS = Boolean(
+  process.env.NETLIFY || process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME,
+);
+const UPLOAD_DIR = IS_SERVERLESS
+  ? path.resolve(os.tmpdir(), 'ucms-uploads')
+  : path.resolve(process.cwd(), 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+function resolveFirebaseProjectId(): string | undefined {
+  if (process.env.FIREBASE_PROJECT_ID) {
+    return process.env.FIREBASE_PROJECT_ID.trim() || undefined;
+  }
+  const candidates = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(import.meta.dirname, '..', 'firebase-applet-config.json'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8')) as { projectId?: string };
+        if (parsed.projectId) return parsed.projectId;
+      }
+    } catch {
+      // ignore invalid config
+    }
+  }
+  return undefined;
+}
+
+function getFirebaseAdminAuth(): Auth | null {
+  try {
+    const projectId = resolveFirebaseProjectId();
+    const adminApp = getApps().length
+      ? getApp()
+      : projectId
+        ? initializeApp({ projectId })
+        : initializeApp();
+    return getAuth(adminApp);
+  } catch {
+    return null;
+  }
+}
+
+const ALLOWED_MIME_TO_EXT: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/webp': '.webp',
+  'application/pdf': '.pdf',
+};
+
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_UPLOAD_BYTES },
+  fileFilter: (_req, file, cb) => {
+    const allowedExt = ALLOWED_MIME_TO_EXT[file.mimetype];
+    const ext = path.extname(file.originalname).toLowerCase();
+    const validExt =
+      allowedExt === ext || (file.mimetype === 'image/jpeg' && ext === '.jpeg');
+    if (!allowedExt || !validExt) {
+      cb(new Error('Only PNG, JPG, WEBP images or PDF documents up to 5 MB are allowed.'));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+interface AuthedRequest extends Request {
+  uid?: string;
+}
+
+async function requireUploadAuth(
+  req: AuthedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const sessionAuth = getAuthenticatedSession(req);
+  if (sessionAuth) {
+    req.uid = sessionAuth.user.uid;
+    next();
+    return;
+  }
+
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) {
+    res.status(401).json({ detail: 'Missing or invalid authorization token.' });
+    return;
+  }
+  const token = header.slice('Bearer '.length).trim();
+  if (!token) {
+    res.status(401).json({ detail: 'Empty authorization token.' });
+    return;
+  }
+  const adminAuth = getFirebaseAdminAuth();
+  if (!adminAuth) {
+    res.status(401).json({ detail: 'Authentication token verification is unavailable.' });
+    return;
+  }
+  try {
+    const decoded = await adminAuth.verifyIdToken(token);
+    req.uid = decoded.uid;
+    next();
+  } catch {
+    res.status(401).json({ detail: 'Invalid or expired authentication token.' });
+  }
+}
+
+export const OPENAPI_SPEC = {
+  openapi: '3.1.0',
+  info: {
+    title: 'University Complaint Management System (UCMS) API',
+    version: '1.1.0',
+    description:
+      'REST & Real-Time API specification for email OTP authentication, student grievance registration, tracking, department routing, and administrative resolution.',
+  },
+  paths: {
+    '/api/auth/signup': {
+      post: {
+        summary: 'Validate student signup details, store pending verification, and dispatch a 6-digit email OTP',
+        tags: ['Authentication'],
+        responses: { '201': { description: 'OTP sent to user email address' } },
+      },
+    },
+    '/api/auth/verify-otp': {
+      post: {
+        summary: 'Verify 6-digit email OTP (5-minute expiry, max 5 attempts) and create verified account',
+        tags: ['Authentication'],
+        responses: { '200': { description: 'Email verified and account created; ready for login' } },
+      },
+    },
+    '/api/auth/resend-otp': {
+      post: {
+        summary: 'Resend 6-digit email verification OTP (60-second cooldown)',
+        tags: ['Authentication'],
+        responses: { '200': { description: 'Fresh OTP dispatched to email' } },
+      },
+    },
+    '/api/auth/login': {
+      post: {
+        summary: 'Authenticate verified user and issue HTTP-only session cookie',
+        tags: ['Authentication'],
+        responses: { '200': { description: 'Authenticated session established' } },
+      },
+    },
+    '/api/auth/logout': {
+      post: {
+        summary: 'Revoke session and clear HTTP-only session cookie',
+        tags: ['Authentication'],
+        responses: { '200': { description: 'Logged out' } },
+      },
+    },
+    '/api/auth/me': {
+      get: {
+        summary: 'Hydrate currently authenticated session user',
+        tags: ['Authentication'],
+        responses: { '200': { description: 'Session status and user profile' } },
+      },
+    },
+    '/api/complaints': {
+      get: {
+        summary: 'List complaints for the authenticated student or admin',
+        tags: ['Complaints'],
+        responses: { '200': { description: 'Array of complaints' } },
+      },
+      post: {
+        summary: 'Submit a new complaint with optional attachment',
+        tags: ['Complaints'],
+        responses: { '201': { description: 'Complaint created with unique tracking ID' } },
+      },
+    },
+    '/api/complaints/track/{trackingId}': {
+      get: {
+        summary: 'Track a complaint by unique UCMS tracking ID',
+        tags: ['Complaints'],
+        responses: { '200': { description: 'Complaint status, remarks, and activity history' } },
+      },
+    },
+    '/api/admin/complaints/{complaintId}': {
+      patch: {
+        summary: 'Admin: Update status, assign department, and add remarks (triggers notification)',
+        tags: ['Admin'],
+        responses: { '200': { description: 'Complaint updated' } },
+      },
+    },
+    '/api/admin/students': {
+      get: {
+        summary: 'Admin: List all registered university students',
+        tags: ['Admin'],
+        responses: { '200': { description: 'Registered students list' } },
+      },
+    },
+    '/api/uploads': {
+      post: {
+        summary: 'Upload validated complaint evidence attachment (PNG, JPG, WEBP, PDF <= 5 MB)',
+        tags: ['Attachments'],
+        responses: { '201': { description: 'Uploaded attachment metadata' } },
+      },
+    },
+  },
+};
+
+export function createApiApp(): Express {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '1mb' }));
+
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      const normalizedOrigin = origin.trim().replace(/\/+$/, '');
+      if (getAllowedCorsOrigins().has(normalizedOrigin)) {
+        res.setHeader('Access-Control-Allow-Origin', normalizedOrigin);
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+        res.setHeader('Vary', 'Origin');
+      }
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
+  app.get('/api/health', (_req, res) => {
+    const emailConfigured = Boolean(
+      (process.env.RESEND_API_KEY && process.env.EMAIL_FROM) ||
+        (process.env.SENDGRID_API_KEY && process.env.EMAIL_FROM) ||
+        (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
+    );
+    res.json({
+      status: 'ok',
+      service: 'ucms-server',
+      emailConfigured,
+    });
+  });
+
+  app.get('/api/openapi.json', (_req, res) => {
+    res.json(OPENAPI_SPEC);
+  });
+
+  app.use('/api/auth', authRouter);
+  app.use('/api', complaintRouter);
+
+  app.post(
+    '/api/uploads',
+    verifySameOriginCsrf,
+    requireUploadAuth,
+    (req: AuthedRequest, res: Response) => {
+      upload.single('file')(req, res, (err: unknown) => {
+        if (err) {
+          const message = err instanceof Error ? err.message : 'File upload failed.';
+          res.status(400).json({ detail: message });
+          return;
+        }
+        if (!req.file) {
+          res.status(400).json({ detail: 'No attachment file provided.' });
+          return;
+        }
+        const ext = ALLOWED_MIME_TO_EXT[req.file.mimetype];
+        if (!ext) {
+          res.status(400).json({ detail: 'Unsupported attachment file type.' });
+          return;
+        }
+        const safeFilename = `${crypto.randomUUID()}${ext}`;
+        const destination = path.resolve(UPLOAD_DIR, safeFilename);
+        if (!destination.startsWith(UPLOAD_DIR + path.sep)) {
+          res.status(400).json({ detail: 'Invalid upload path.' });
+          return;
+        }
+        fs.writeFileSync(destination, req.file.buffer);
+        res.status(201).json({
+          url: `/api/uploads/${safeFilename}`,
+          originalName: req.file.originalname.slice(0, 180),
+          size: req.file.size,
+          mimeType: req.file.mimetype,
+        });
+      });
+    },
+  );
+
+  app.get('/api/uploads/:filename', (req: Request, res: Response) => {
+    const rawName = String(req.params.filename || '');
+    if (!/^[a-f0-9-]+\.(png|jpg|jpeg|webp|pdf)$/i.test(rawName)) {
+      res.status(400).json({ detail: 'Invalid file identifier.' });
+      return;
+    }
+    const resolvedPath = path.resolve(UPLOAD_DIR, rawName);
+    if (!resolvedPath.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(resolvedPath)) {
+      res.status(404).json({ detail: 'Attachment not found.' });
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(resolvedPath);
+  });
+
+  app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const message =
+      err instanceof Error && err.message
+        ? err.message
+        : 'Unexpected server error while processing API request.';
+    res.status(500).json({ detail: message, code: 'INTERNAL_SERVER_ERROR' });
+  });
+
+  return app;
+}

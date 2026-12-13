@@ -1,5 +1,7 @@
 import type { Timestamp } from 'firebase/firestore';
 
+export type TimestampValue = Timestamp | string | null | undefined;
+
 export const COMPLAINT_CATEGORIES = [
   'Academic Issues',
   'Teachers and Faculty',
@@ -38,8 +40,9 @@ export interface UserProfile {
   department: string;
   phone: string;
   role: UserRole;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  emailVerified?: boolean;
+  createdAt?: TimestampValue;
+  updatedAt?: TimestampValue;
 }
 
 export interface DepartmentRecord {
@@ -48,7 +51,7 @@ export interface DepartmentRecord {
   contactOffice: string;
   slaHours: number;
   description: string;
-  createdAt?: Timestamp | null;
+  createdAt?: TimestampValue;
 }
 
 export interface ComplaintRecord {
@@ -68,8 +71,8 @@ export interface ComplaintRecord {
   adminRemarks: string;
   attachmentUrl: string;
   attachmentName: string;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: TimestampValue;
+  updatedAt?: TimestampValue;
 }
 
 export interface ComplaintUpdateRecord {
@@ -82,7 +85,7 @@ export interface ComplaintUpdateRecord {
   newStatus: ComplaintStatus;
   departmentName: string;
   remarks: string;
-  createdAt?: Timestamp | null;
+  createdAt?: TimestampValue;
 }
 
 export interface NotificationRecord {
@@ -94,7 +97,7 @@ export interface NotificationRecord {
   message: string;
   newStatus: ComplaintStatus;
   isRead: boolean;
-  createdAt?: Timestamp | null;
+  createdAt?: TimestampValue;
 }
 
 export type AppView =

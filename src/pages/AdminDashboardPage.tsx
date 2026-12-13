@@ -20,6 +20,7 @@ interface AdminDashboardPageProps {
   loading: boolean;
   onNavigate: (view: AppView) => void;
   onSelectComplaintForManage: (complaintId: string) => void;
+  onDataRefresh?: () => void;
 }
 
 export function AdminDashboardPage({
@@ -30,6 +31,7 @@ export function AdminDashboardPage({
   loading,
   onNavigate,
   onSelectComplaintForManage,
+  onDataRefresh,
 }: AdminDashboardPageProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -76,6 +78,7 @@ export function AdminDashboardPage({
           complaint.adminRemarks ||
           `Status moved to ${targetStatus} by administrator.`,
       });
+      onDataRefresh?.();
       setActionNotice(`${complaint.trackingId} moved to ${targetStatus}.`);
     } catch (err) {
       setActionError(formatErrorMessage(err, 'Unable to update complaint status.'));

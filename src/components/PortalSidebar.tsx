@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { signOut } from 'firebase/auth';
 import {
   BookOpen,
   ClipboardList,
@@ -12,12 +11,12 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { auth } from '../lib/firebase';
 import type { AppView, UserProfile } from '../types/ucms';
 
 interface PortalSidebarProps {
   currentView: AppView;
   onNavigate: (view: AppView) => void;
+  onLogout: () => Promise<void> | void;
   profile: UserProfile;
   isAdmin: boolean;
   unreadNotifications: number;
@@ -39,6 +38,7 @@ const VIEW_LABELS: Record<AppView, string> = {
 export function PortalSidebar({
   currentView,
   onNavigate,
+  onLogout,
   profile,
   isAdmin,
   unreadNotifications,
@@ -139,9 +139,7 @@ export function PortalSidebar({
         </div>
         <button
           type="button"
-          onClick={() => {
-            void signOut(auth).then(() => onNavigate('landing'));
-          }}
+          onClick={() => void onLogout()}
           className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer"
         >
           <LogOut className="w-3.5 h-3.5 shrink-0" />

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Database, Server, Terminal } from 'lucide-react';
+import { apiUrl } from '../lib/apiBase';
 import type { AppView } from '../types/ucms';
 
 interface OpenApiSpec {
@@ -40,7 +41,7 @@ export function ApiDocsPage({
   const [spec, setSpec] = useState<OpenApiSpec | null>(null);
 
   useEffect(() => {
-    fetch('/api/openapi.json')
+    fetch(apiUrl('/api/openapi.json'))
       .then((res) => res.json())
       .then((data: OpenApiSpec) => setSpec(data))
       .catch(() => setSpec(null));
@@ -99,7 +100,7 @@ export function ApiDocsPage({
               API Endpoints (Swagger / OpenAPI 3.1)
             </h2>
             <a
-              href="/api/openapi.json"
+              href={apiUrl('/api/openapi.json')}
               target="_blank"
               rel="noreferrer"
               className="text-xs font-mono text-blue-700 hover:underline"

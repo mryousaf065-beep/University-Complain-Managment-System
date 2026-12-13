@@ -8,12 +8,14 @@ interface AdminStudentsPageProps {
   users: UserProfile[];
   complaints: ComplaintRecord[];
   currentAdminUid: string;
+  onDataRefresh?: () => void;
 }
 
 export function AdminStudentsPage({
   users,
   complaints,
   currentAdminUid,
+  onDataRefresh,
 }: AdminStudentsPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [busyUid, setBusyUid] = useState<string | null>(null);
@@ -45,6 +47,7 @@ export function AdminStudentsPage({
     setBusyUid(user.uid);
     try {
       await setStudentAdminRole(user, user.role !== 'admin');
+      onDataRefresh?.();
     } catch (err) {
       setRoleError(formatErrorMessage(err, 'Unable to update user role.'));
     } finally {
