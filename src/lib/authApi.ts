@@ -68,11 +68,16 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   }
 
   if (!response.ok) {
+    const fallbackMessage =
+      response.status === 404
+        ? `Authentication endpoint not found (HTTP 404 at ${targetUrl}). Deploy the backend /api serverless functions or configure VITE_API_BASE_URL to your running backend server.`
+        : `Authentication service returned HTTP ${response.status}${response.statusText ? ` (${response.statusText})` : ''}. Check that the backend API is running and email environment variables are configured.`;
+
     const serverMessage =
       (typeof data.detail === 'string' && data.detail.trim()) ||
       (typeof data.message === 'string' && data.message.trim()) ||
       (typeof data.error === 'string' && data.error.trim()) ||
-      `Authentication service returned HTTP ${response.status}${response.statusText ? ` (${response.statusText})` : ''}. Check that the backend API is running and email environment variables are configured.`;
+      fallbackMessage;
 
     throw new ApiRequestError(serverMessage, response.status, {
       code: data.code,

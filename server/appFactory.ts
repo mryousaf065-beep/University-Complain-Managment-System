@@ -220,6 +220,14 @@ export const OPENAPI_SPEC = {
 export function createApiApp(): Express {
   const app = express();
   app.set('trust proxy', 1);
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    const netlifyPrefix = '/.netlify/functions/api';
+    if (req.url === netlifyPrefix || req.url.startsWith(`${netlifyPrefix}/`) || req.url.startsWith(`${netlifyPrefix}?`)) {
+      const rest = req.url.slice(netlifyPrefix.length);
+      req.url = rest.startsWith('/') ? `/api${rest}` : `/api${rest || ''}`;
+    }
+    next();
+  });
   app.use(express.json({ limit: '1mb' }));
 
   app.use('/api', (req: Request, res: Response, next: NextFunction) => {
@@ -311,6 +319,13 @@ export function createApiApp(): Express {
     }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.sendFile(resolvedPath);
+  });
+
+  app.use('/api', (req: Request, res: Response) => {
+    res.status(404).json({
+      detail: `API endpoint not found: ${req.method} ${req.originalUrl || req.url}`,
+      code: 'ENDPOINT_NOT_FOUND',
+    });
   });
 
   app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
