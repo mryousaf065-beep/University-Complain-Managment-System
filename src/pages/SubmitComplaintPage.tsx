@@ -2,15 +2,14 @@ import { useState, type ChangeEvent, type DragEvent, type FormEvent } from 'reac
 import {
   CheckCircle2,
   ClipboardCopy,
+  FilePlus2,
+  GraduationCap,
   Paperclip,
   Send,
   ShieldCheck,
-  Sparkles,
   UploadCloud,
   X,
 } from 'lucide-react';
-import { IllustrationImage } from '../components/IllustrationImage';
-import { KUST_ARTWORK } from '../lib/artwork';
 import { formatErrorMessage } from '../lib/format';
 import { submitComplaint } from '../lib/ucmsService';
 import {
@@ -24,6 +23,7 @@ import {
 
 interface SubmitComplaintPageProps {
   profile: UserProfile;
+  initialCategory?: ComplaintCategory;
   onNavigate: (view: AppView) => void;
   onInspectComplaint: (trackingId: string) => void;
   onDataRefresh?: () => void;
@@ -34,11 +34,14 @@ const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'application/pd
 
 export function SubmitComplaintPage({
   profile,
+  initialCategory,
   onNavigate,
   onInspectComplaint,
   onDataRefresh,
 }: SubmitComplaintPageProps) {
-  const [category, setCategory] = useState<ComplaintCategory>(COMPLAINT_CATEGORIES[0]);
+  const [category, setCategory] = useState<ComplaintCategory>(
+    initialCategory || COMPLAINT_CATEGORIES[0],
+  );
   const [priority, setPriority] = useState<ComplaintPriority>('Medium');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -125,55 +128,55 @@ export function SubmitComplaintPage({
 
   if (submittedTrackingId) {
     return (
-      <div className="max-w-2xl mx-auto bg-white border border-[#EAE6F8] rounded-3xl p-8 shadow-lg shadow-[#6941C6]/8 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#21B8A6] to-[#6941C6] text-white flex items-center justify-center mx-auto mb-5 shadow-md shadow-[#21B8A6]/25">
-          <CheckCircle2 className="w-8 h-8" />
+      <div className="max-w-2xl mx-auto bg-white border border-[#E2E8F0] rounded-2xl sm:rounded-3xl p-5 sm:p-8 shadow-sm text-center">
+        <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-[#0B4F32] text-white flex items-center justify-center mx-auto mb-5 shadow-xs">
+          <CheckCircle2 className="w-7 h-7 sm:w-8 sm:h-8" />
         </div>
-        <h2 className="font-display text-2xl font-bold text-[#24213A] mb-2">
+        <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0F172A] mb-2">
           Complaint Registered Successfully
         </h2>
-        <p className="text-sm text-[#5C5873] leading-relaxed max-w-md mx-auto mb-6">
+        <p className="text-xs sm:text-sm text-[#475569] leading-relaxed max-w-md mx-auto mb-6">
           Your grievance is now logged in KUST Campus Care and queued for administrative routing. Save your unique tracking ID below.
         </p>
 
-        <div className="p-5 bg-gradient-to-r from-[#F3EEFF] via-white to-[#E6FAF7] border border-[#E2D6FC] rounded-2xl mb-6 inline-flex flex-col sm:flex-row items-center gap-4">
-          <div className="text-left">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#77748B]">
+        <div className="p-4 sm:p-5 bg-[#ECFDF5] border border-[#A7F3D0] rounded-2xl mb-6 w-full sm:w-auto inline-flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-4">
+          <div className="text-center sm:text-left min-w-0 max-w-full">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#064E3B]">
               Tracking ID
             </div>
-            <div className="font-mono text-2xl font-bold text-[#6941C6] tracking-wide">
+            <div className="font-mono text-lg sm:text-2xl font-bold text-[#0B4F32] tracking-wide break-all">
               {submittedTrackingId}
             </div>
           </div>
           <button
             type="button"
             onClick={handleCopyTrackingId}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E2D6FC] text-xs font-semibold text-[#6941C6] hover:bg-[#F3EEFF] cursor-pointer"
+            className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#A7F3D0] text-xs font-semibold text-[#0B4F32] hover:bg-[#D1FAE5] shrink-0 cursor-pointer"
           >
             <ClipboardCopy className="w-3.5 h-3.5" />
             {copiedId ? 'Copied!' : 'Copy ID'}
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-center gap-2.5 sm:gap-3">
           <button
             type="button"
             onClick={() => onInspectComplaint(submittedTrackingId)}
-            className="px-5 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-[#6941C6] to-[#9061F9] rounded-xl hover:brightness-105 shadow-sm transition-all cursor-pointer"
+            className="min-h-[44px] px-5 py-2.5 text-sm font-semibold text-white bg-[#0B4F32] hover:bg-[#064E3B] rounded-xl shadow-xs transition-colors cursor-pointer"
           >
             Track Complaint Status
           </button>
           <button
             type="button"
             onClick={() => setSubmittedTrackingId(null)}
-            className="px-5 py-2.5 text-sm font-semibold text-[#24213A] border border-[#E5E1F2] rounded-xl hover:bg-[#F8F7FC] transition-colors cursor-pointer"
+            className="min-h-[44px] px-5 py-2.5 text-sm font-semibold text-[#0F172A] border border-[#E2E8F0] rounded-xl hover:bg-[#F8FAFC] transition-colors cursor-pointer"
           >
             Submit Another
           </button>
           <button
             type="button"
             onClick={() => onNavigate('student-dashboard')}
-            className="px-4 py-2.5 text-sm font-semibold text-[#77748B] hover:text-[#24213A] cursor-pointer"
+            className="min-h-[44px] px-4 py-2.5 text-sm font-semibold text-[#64748B] hover:text-[#0F172A] cursor-pointer"
           >
             Back to Dashboard
           </button>
@@ -184,56 +187,53 @@ export function SubmitComplaintPage({
 
   return (
     <div className="space-y-6">
-      {/* Decorative Header Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#6941C6] via-[#7E52DF] to-[#21B8A6] text-white p-6 sm:p-7 shadow-md shadow-[#6941C6]/15">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          <div className="lg:col-span-8 space-y-2">
+      {/* Institutional Header Banner */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#064E3B] via-[#0B4F32] to-[#0F172A] text-white p-5 sm:p-7 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white/15 text-xs font-semibold">
-              <Sparkles className="w-3.5 h-3.5 text-[#FFBD59]" />
+              <GraduationCap className="w-3.5 h-3.5 text-[#FDE68A]" />
               <span>New Student Grievance</span>
             </div>
             <h2 className="font-display text-xl sm:text-2xl font-bold">
               Submit a Campus Complaint
             </h2>
-            <p className="text-xs sm:text-sm text-white/85 max-w-xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-white/85 leading-relaxed break-words">
               Provide clear details and optional supporting evidence. Your complaint will be tracked under{' '}
               <span className="font-semibold text-white">{profile.fullName}</span> ({profile.studentId || profile.email}).
             </p>
           </div>
-          <div className="lg:col-span-4 hidden sm:block">
-            <div className="rounded-xl overflow-hidden border border-white/25 bg-white/10 aspect-[16/9] max-w-xs ml-auto">
-              <IllustrationImage
-                src={KUST_ARTWORK.studentBanner}
-                alt="Student desk illustration for submitting a complaint"
-                fallbackTitle="KUST Campus Care"
-                className="w-full h-full object-cover"
-              />
+          <div className="hidden md:flex items-center gap-3 px-4 py-3 rounded-xl bg-white/10 border border-white/15 shrink-0">
+            <FilePlus2 className="w-5 h-5 text-[#FDE68A]" />
+            <div className="text-xs">
+              <div className="font-semibold text-white">Direct Office Triage</div>
+              <div className="text-white/75">Instant tracking ID issued</div>
             </div>
           </div>
         </div>
       </div>
 
       {/* Two-Column Desktop Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         <form
           onSubmit={handleSubmit}
-          className="lg:col-span-8 bg-white border border-[#EAE6F8] rounded-2xl p-6 sm:p-7 space-y-5 shadow-xs"
+          className="lg:col-span-8 bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-7 space-y-5 shadow-xs"
         >
           {error && (
-            <div className="p-3.5 rounded-xl border border-[#FF786B]/40 bg-[#FFF0EE] text-xs text-[#C53030] break-words">
+            <div className="p-3.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-xs text-[#B91C1C] break-words">
               {error}
             </div>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#24213A] mb-1.5">
+              <label className="block text-xs font-semibold text-[#0F172A] mb-1.5">
                 Category / Department Area
               </label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as ComplaintCategory)}
-                className="w-full px-3.5 py-2.5 text-sm bg-[#F8F7FC] border border-[#E5E1F2] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#9061F9]/25 focus:border-[#6941C6]"
+                className="w-full min-h-[42px] px-3.5 py-2.5 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
               >
                 {COMPLAINT_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
@@ -244,10 +244,10 @@ export function SubmitComplaintPage({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#24213A] mb-1.5">
+              <label className="block text-xs font-semibold text-[#0F172A] mb-1.5">
                 Priority Level
               </label>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-1.5">
                 {COMPLAINT_PRIORITIES.map((p) => {
                   const active = priority === p;
                   return (
@@ -255,10 +255,10 @@ export function SubmitComplaintPage({
                       key={p}
                       type="button"
                       onClick={() => setPriority(p)}
-                      className={`py-2.5 px-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
+                      className={`min-h-[42px] py-2.5 px-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
                         active
-                          ? 'bg-[#6941C6] text-white border-[#6941C6] shadow-xs'
-                          : 'bg-[#F8F7FC] text-[#5C5873] border-[#E5E1F2] hover:bg-[#F3EEFF]'
+                          ? 'bg-[#0B4F32] text-white border-[#0B4F32] shadow-xs'
+                          : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0] hover:bg-[#ECFDF5] hover:text-[#0B4F32]'
                       }`}
                     >
                       {p}
@@ -270,7 +270,7 @@ export function SubmitComplaintPage({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#24213A] mb-1.5">
+            <label className="block text-xs font-semibold text-[#0F172A] mb-1.5">
               Complaint Title
             </label>
             <input
@@ -280,15 +280,15 @@ export function SubmitComplaintPage({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Concise summary (e.g., Campus Wi-Fi outage in Engineering Block B)"
-              className="w-full px-3.5 py-2.5 text-sm bg-[#F8F7FC] border border-[#E5E1F2] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#9061F9]/25 focus:border-[#6941C6]"
+              className="w-full px-3.5 py-2.5 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
             />
-            <p className="text-[11px] text-[#77748B] mt-1">
+            <p className="text-[11px] text-[#64748B] mt-1">
               Keep the subject clear so administrators can assign the right department immediately.
             </p>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#24213A] mb-1.5">
+            <label className="block text-xs font-semibold text-[#0F172A] mb-1.5">
               Detailed Description
             </label>
             <textarea
@@ -298,13 +298,13 @@ export function SubmitComplaintPage({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Include dates, location, course/hostel block, and steps already taken..."
-              className="w-full px-3.5 py-2.5 text-sm bg-[#F8F7FC] border border-[#E5E1F2] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#9061F9]/25 focus:border-[#6941C6]"
+              className="w-full px-3.5 py-2.5 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#24213A] mb-1.5">
-              Supporting Attachment (Optional · PNG, JPG, WEBP, PDF up to 5 MB)
+            <label className="block text-xs font-semibold text-[#0F172A] mb-1.5">
+              Supporting Attachment (Optional &middot; PNG, JPG, WEBP, PDF up to 5 MB)
             </label>
             {!file ? (
               <label
@@ -316,17 +316,17 @@ export function SubmitComplaintPage({
                 onDrop={handleDrop}
                 className={`flex flex-col items-center justify-center text-center px-5 py-6 border-2 border-dashed rounded-2xl cursor-pointer transition-colors ${
                   dragActive
-                    ? 'border-[#6941C6] bg-[#F3EEFF]/60'
-                    : 'border-[#DCD5F2] bg-[#F8F7FC] hover:border-[#9061F9]'
+                    ? 'border-[#0B4F32] bg-[#ECFDF5]/60'
+                    : 'border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#0B4F32]'
                 }`}
               >
-                <div className="w-10 h-10 rounded-xl bg-[#F3EEFF] text-[#6941C6] flex items-center justify-center mb-2">
+                <div className="w-10 h-10 rounded-xl bg-[#ECFDF5] text-[#0B4F32] flex items-center justify-center mb-2">
                   <UploadCloud className="w-5 h-5" />
                 </div>
-                <span className="text-xs font-semibold text-[#24213A]">
-                  Drag &amp; drop a file here, or <span className="text-[#6941C6]">browse</span>
+                <span className="text-xs font-semibold text-[#0F172A]">
+                  Drag &amp; drop a file here, or <span className="text-[#0B4F32]">browse</span>
                 </span>
-                <span className="text-[11px] text-[#77748B] mt-0.5">
+                <span className="text-[11px] text-[#64748B] mt-0.5">
                   Screenshots, fee receipts, or official letters (max 5 MB)
                 </span>
                 <input
@@ -337,18 +337,18 @@ export function SubmitComplaintPage({
                 />
               </label>
             ) : (
-              <div className="flex items-center justify-between px-4 py-3 bg-[#F3EEFF] border border-[#DFD5FA] rounded-xl text-xs">
-                <span className="inline-flex items-center gap-2 font-semibold text-[#24213A] truncate pr-4">
-                  <Paperclip className="w-4 h-4 text-[#6941C6] shrink-0" />
+              <div className="flex items-center justify-between px-4 py-3 bg-[#ECFDF5] border border-[#A7F3D0] rounded-xl text-xs">
+                <span className="inline-flex items-center gap-2 font-semibold text-[#0F172A] truncate pr-4">
+                  <Paperclip className="w-4 h-4 text-[#0B4F32] shrink-0" />
                   <span className="truncate">{file.name}</span>
-                  <span className="font-mono text-[#77748B] shrink-0">
+                  <span className="font-mono text-[#64748B] shrink-0">
                     ({(file.size / 1024).toFixed(1)} KB)
                   </span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setFile(null)}
-                  className="p-1 rounded-lg text-[#77748B] hover:text-[#C53030] hover:bg-white cursor-pointer"
+                  className="p-1 rounded-lg text-[#64748B] hover:text-[#B91C1C] hover:bg-white cursor-pointer"
                   aria-label="Remove attachment"
                 >
                   <X className="w-4 h-4" />
@@ -357,18 +357,18 @@ export function SubmitComplaintPage({
             )}
           </div>
 
-          <div className="pt-2 flex items-center justify-end gap-3">
+          <div className="pt-2 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => onNavigate('student-dashboard')}
-              className="px-4 py-2.5 text-sm font-semibold text-[#5C5873] border border-[#E5E1F2] rounded-xl hover:bg-[#F8F7FC] cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 text-sm font-semibold text-[#475569] border border-[#E2E8F0] rounded-xl hover:bg-[#F8FAFC] cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-[#6941C6] to-[#9061F9] rounded-xl hover:brightness-105 disabled:opacity-60 shadow-md shadow-[#6941C6]/20 transition-all cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 text-sm font-semibold text-white bg-[#0B4F32] hover:bg-[#064E3B] rounded-xl disabled:opacity-60 shadow-xs transition-colors cursor-pointer"
             >
               <Send className="w-4 h-4 shrink-0" />
               {submitting ? 'Submitting...' : 'Submit Complaint'}
@@ -378,26 +378,34 @@ export function SubmitComplaintPage({
 
         {/* Right Helpful Sidebar Column */}
         <aside className="lg:col-span-4 space-y-4">
-          <div className="bg-white border border-[#EAE6F8] rounded-2xl p-5 shadow-xs space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-[#6941C6]">
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#0B4F32]">
               <ShieldCheck className="w-4 h-4" />
               <span>Student Identity Verified</span>
             </div>
-            <div className="text-sm font-semibold text-[#24213A]">{profile.fullName}</div>
-            <div className="text-xs text-[#77748B] space-y-1">
-              <div>ID: <span className="font-mono text-[#24213A]">{profile.studentId || '—'}</span></div>
-              <div>Department: <span className="text-[#24213A]">{profile.department || '—'}</span></div>
-              <div>Email: <span className="text-[#24213A]">{profile.email}</span></div>
+            <div className="text-sm font-semibold text-[#0F172A] break-words">{profile.fullName}</div>
+            <div className="text-xs text-[#64748B] space-y-1">
+              <div className="break-words">
+                ID: <span className="font-mono text-[#0F172A]">{profile.studentId || '—'}</span>
+              </div>
+              <div className="break-words">
+                Department: <span className="text-[#0F172A]">{profile.department || '—'}</span>
+              </div>
+              <div className="break-all">
+                Email: <span className="text-[#0F172A]">{profile.email}</span>
+              </div>
             </div>
           </div>
 
-          <div className="bg-gradient-to-br from-[#F3EEFF] to-white border border-[#E2D6FC] rounded-2xl p-5 space-y-2.5">
-            <h3 className="font-display text-sm font-bold text-[#24213A]">
+          <div className="bg-[#ECFDF5]/60 border border-[#A7F3D0]/70 rounded-2xl p-5 space-y-2.5">
+            <h3 className="font-display text-sm font-bold text-[#0F172A]">
               Tips for Faster Resolution
             </h3>
-            <ul className="text-xs text-[#5C5873] space-y-2 leading-relaxed list-disc pl-4">
+            <ul className="text-xs text-[#475569] space-y-2 leading-relaxed list-disc pl-4">
               <li>Mention exact room, lab, hostel block, or course code.</li>
-              <li>Select <span className="font-semibold text-[#24213A]">Urgent</span> only for active safety, outage, or deadline-critical issues.</li>
+              <li>
+                Select <span className="font-semibold text-[#0F172A]">Urgent</span> only for active safety, outage, or deadline-critical issues.
+              </li>
               <li>Attach screenshots or receipts if your concern involves LMS or fee records.</li>
             </ul>
           </div>

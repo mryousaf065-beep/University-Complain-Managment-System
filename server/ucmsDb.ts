@@ -60,11 +60,18 @@ db.exec(`
     student_id TEXT NOT NULL UNIQUE,
     program TEXT NOT NULL DEFAULT '',
     department TEXT NOT NULL,
+    semester TEXT NOT NULL DEFAULT '',
     phone TEXT NOT NULL DEFAULT '',
+    avatar_url TEXT NOT NULL DEFAULT '',
     password_hash TEXT NOT NULL,
     email_verified INTEGER NOT NULL DEFAULT 1,
     role TEXT NOT NULL DEFAULT 'student',
     is_active INTEGER NOT NULL DEFAULT 1,
+    account_status TEXT NOT NULL DEFAULT 'active',
+    deleted_at TEXT NOT NULL DEFAULT '',
+    removed_at TEXT NOT NULL DEFAULT '',
+    removed_by TEXT NOT NULL DEFAULT '',
+    status_reason TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -107,12 +114,14 @@ db.exec(`
     title TEXT NOT NULL,
     description TEXT NOT NULL,
     priority TEXT NOT NULL DEFAULT 'Medium',
-    status TEXT NOT NULL DEFAULT 'Pending',
+    status TEXT NOT NULL DEFAULT 'Submitted',
     assigned_department_id TEXT NOT NULL DEFAULT '',
     assigned_department_name TEXT NOT NULL DEFAULT '',
     admin_remarks TEXT NOT NULL DEFAULT '',
     attachment_url TEXT NOT NULL DEFAULT '',
     attachment_name TEXT NOT NULL DEFAULT '',
+    deleted_at TEXT NOT NULL DEFAULT '',
+    deleted_by TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -148,7 +157,83 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications(recipient_uid);
+
+  CREATE TABLE IF NOT EXISTS admin_activity_logs (
+    id TEXT PRIMARY KEY,
+    admin_uid TEXT NOT NULL,
+    admin_name TEXT NOT NULL,
+    admin_email TEXT NOT NULL,
+    action_type TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    target_label TEXT NOT NULL DEFAULT '',
+    previous_values TEXT NOT NULL DEFAULT '',
+    updated_values TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON admin_activity_logs(created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON admin_activity_logs(action_type);
+
+  CREATE TABLE IF NOT EXISTS system_settings (
+    setting_key TEXT PRIMARY KEY,
+    setting_value TEXT NOT NULL,
+    updated_by TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+  );
 `);
+
+// Safe additive column migrations for pre-existing databases (preserves all existing records)
+function ensureColumn(tableName: string, columnName: string, alterSql: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${tableName})`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === columnName)) {
+    db.exec(alterSql);
+  }
+}
+
+ensureColumn('users', 'semester', "ALTER TABLE users ADD COLUMN semester TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'avatar_url', "ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'deleted_at', "ALTER TABLE users ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''");
+ensureColumn(
+  'users',
+  'account_status',
+  "ALTER TABLE users ADD COLUMN account_status TEXT NOT NULL DEFAULT 'active'",
+);
+ensureColumn('users', 'removed_at', "ALTER TABLE users ADD COLUMN removed_at TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'removed_by', "ALTER TABLE users ADD COLUMN removed_by TEXT NOT NULL DEFAULT ''");
+ensureColumn(
+  'users',
+  'status_reason',
+  "ALTER TABLE users ADD COLUMN status_reason TEXT NOT NULL DEFAULT ''",
+);
+ensureColumn(
+  'complaints',
+  'deleted_at',
+  "ALTER TABLE complaints ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''",
+);
+ensureColumn(
+  'complaints',
+  'deleted_by',
+  "ALTER TABLE complaints ADD COLUMN deleted_by TEXT NOT NULL DEFAULT ''",
+);
+
+// Safely normalize any pre-existing soft-deleted or deactivated rows
+db.exec(`
+  UPDATE users
+  SET account_status = 'removed',
+      removed_at = CASE WHEN removed_at = '' THEN deleted_at ELSE removed_at END,
+      is_active = 0
+  WHERE deleted_at != '' AND account_status != 'removed';
+
+  UPDATE users
+  SET account_status = 'suspended'
+  WHERE deleted_at = '' AND is_active = 0 AND account_status = 'active';
+`);
+
+// Promote bootstrapped primary administrator to super_admin safely if present
+db.prepare(
+  "UPDATE users SET role = 'super_admin' WHERE lower(email) = ? AND role = 'admin'",
+).run(BOOTSTRAPPED_ADMIN_EMAIL);
 
 const SEED_DEPARTMENTS = [
   {
@@ -225,6 +310,24 @@ for (const d of SEED_DEPARTMENTS) {
   seedStmt.run(d.id, d.name, d.contact_office, d.sla_hours, d.description, seedTime);
 }
 
+const DEFAULT_SETTINGS: Record<string, string> = {
+  portalName: 'KUST Campus Care',
+  allowStudentRegistration: 'true',
+  allowComplaintAttachments: 'true',
+  defaultSlaHours: '48',
+  portalAnnouncement: '',
+};
+const seedSettingStmt = db.prepare(`
+  INSERT OR IGNORE INTO system_settings (setting_key, setting_value, updated_by, updated_at)
+  VALUES (?, ?, 'system', ?)
+`);
+for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
+  seedSettingStmt.run(k, v, seedTime);
+}
+
+export type DbUserRole = 'student' | 'admin' | 'super_admin';
+export type DbAccountStatus = 'active' | 'suspended' | 'removed';
+
 export interface DbUserRow {
   id: number;
   uid: string;
@@ -233,13 +336,40 @@ export interface DbUserRow {
   student_id: string;
   program: string;
   department: string;
+  semester: string;
   phone: string;
+  avatar_url: string;
   password_hash: string;
   email_verified: number;
-  role: 'student' | 'admin';
+  role: DbUserRole;
   is_active: number;
+  account_status: string;
+  deleted_at: string;
+  removed_at: string;
+  removed_by: string;
+  status_reason: string;
   created_at: string;
   updated_at: string;
+}
+
+export function resolveUserAccountStatus(
+  user: Pick<DbUserRow, 'account_status' | 'is_active' | 'deleted_at' | 'removed_at'>,
+): DbAccountStatus {
+  if (user.account_status === 'removed' || Boolean(user.deleted_at) || Boolean(user.removed_at)) {
+    return 'removed';
+  }
+  if (user.account_status === 'suspended' || user.is_active !== 1) {
+    return 'suspended';
+  }
+  return 'active';
+}
+
+export function isAdminRole(role: string): boolean {
+  return role === 'admin' || role === 'super_admin';
+}
+
+export function isSuperAdminUser(user: Pick<DbUserRow, 'role' | 'email'>): boolean {
+  return user.role === 'super_admin' || user.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL;
 }
 
 export function signSessionToken(sessionId: string): string {
@@ -286,6 +416,7 @@ export function checkRateLimit(
 }
 
 export function sanitizeUserForClient(user: DbUserRow) {
+  const accountStatus = resolveUserAccountStatus(user);
   return {
     uid: user.uid,
     fullName: user.full_name,
@@ -293,9 +424,59 @@ export function sanitizeUserForClient(user: DbUserRow) {
     studentId: user.student_id,
     program: user.program,
     department: user.department,
+    semester: user.semester || '',
     phone: user.phone,
+    avatarUrl: user.avatar_url || '',
     role: user.role,
+    accountStatus,
+    isActive: accountStatus === 'active',
+    deletedAt: user.deleted_at || user.removed_at || '',
+    removedAt: user.removed_at || user.deleted_at || '',
+    removedBy: user.removed_by || '',
+    statusReason: user.status_reason || '',
     createdAt: user.created_at,
     updatedAt: user.updated_at,
   };
+}
+
+export function recordAdminAuditLog(input: {
+  admin: Pick<DbUserRow, 'uid' | 'full_name' | 'email'>;
+  actionType: string;
+  targetType: 'student' | 'complaint' | 'admin' | 'department' | 'system';
+  targetId: string;
+  targetLabel?: string;
+  previousValues?: Record<string, unknown> | null;
+  updatedValues?: Record<string, unknown> | null;
+}): void {
+  const id = `aud_${crypto.randomUUID().replace(/-/g, '')}`;
+  const nowIso = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO admin_activity_logs (
+      id, admin_uid, admin_name, admin_email, action_type,
+      target_type, target_id, target_label, previous_values, updated_values, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.admin.uid,
+    input.admin.full_name.slice(0, 120),
+    input.admin.email.slice(0, 160),
+    input.actionType.slice(0, 64),
+    input.targetType,
+    input.targetId.slice(0, 128),
+    (input.targetLabel || '').slice(0, 200),
+    input.previousValues ? JSON.stringify(input.previousValues).slice(0, 4000) : '',
+    input.updatedValues ? JSON.stringify(input.updatedValues).slice(0, 4000) : '',
+    nowIso,
+  );
+}
+
+export function getSystemSettingsMap(): Record<string, string> {
+  const rows = db
+    .prepare('SELECT setting_key, setting_value FROM system_settings')
+    .all() as { setting_key: string; setting_value: string }[];
+  const result: Record<string, string> = { ...DEFAULT_SETTINGS };
+  for (const r of rows) {
+    result[r.setting_key] = r.setting_value;
+  }
+  return result;
 }

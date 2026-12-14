@@ -5,23 +5,31 @@
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-kust-purple: #6941C6;
-  --color-kust-violet: #9061F9;
-  --color-kust-coral: #FF786B;
-  --color-kust-turquoise: #21B8A6;
-  --color-kust-yellow: #FFBD59;
-  --color-kust-lavender: #F3EEFF;
-  --color-kust-bg: #F8F7FC;
-  --color-kust-text: #24213A;
-  --color-kust-muted: #77748B;
+  --color-kust-emerald: #0B4F32;
+  --color-kust-emerald-dark: #064E3B;
+  --color-kust-emerald-soft: #ECFDF5;
+  --color-kust-navy: #0F172A;
+  --color-kust-gold: #D97706;
+  --color-kust-gold-soft: #FFFBEB;
+  --color-kust-bg: #F8FAFC;
+  --color-kust-border: #E2E8F0;
+  --color-kust-text: #0F172A;
+  --color-kust-muted: #64748B;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    color: #24213A;
-    background-color: #F8F7FC;
+    color: #0F172A;
+    background-color: #F8FAFC;
     scroll-behavior: smooth;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    overflow-x: clip;
+    min-height: 100dvh;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -30,6 +38,10 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  button, a, select, input, textarea {
+    touch-action: manipulation;
   }
 }
 

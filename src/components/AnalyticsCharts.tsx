@@ -13,24 +13,25 @@ interface ComplaintsChartProps {
 }
 
 const STATUS_COLORS: Record<ComplaintStatus, string> = {
-  Pending: '#FFBD59',
-  'Under Review': '#21B8A6',
-  Resolved: '#6941C6',
-  Rejected: '#FF786B',
+  Submitted: '#2563EB',
+  Pending: '#D97706',
+  'Under Review': '#0F766E',
+  'In Progress': '#0B4F32',
+  Resolved: '#059669',
+  Rejected: '#DC2626',
 };
 
 const PRIORITY_COLORS: Record<ComplaintPriority, string> = {
-  Low: '#9061F9',
-  Medium: '#21B8A6',
-  High: '#FFBD59',
-  Urgent: '#FF786B',
+  Low: '#64748B',
+  Medium: '#0F766E',
+  High: '#D97706',
+  Urgent: '#DC2626',
 };
 
 export function ComplaintsOverTimeChart({ complaints }: ComplaintsChartProps) {
   const series = useMemo(() => {
     const dayMap = new Map<string, { label: string; count: number; ts: number }>();
     const now = new Date();
-    // Show last 7 calendar days up to today so timeline is crisp and proportional to real submissions
     for (let i = 6; i >= 0; i--) {
       const d = new Date(now);
       d.setHours(0, 0, 0, 0);
@@ -82,18 +83,18 @@ export function ComplaintsOverTimeChart({ complaints }: ComplaintsChartProps) {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-3 text-xs text-[#77748B]">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs text-[#64748B]">
         <span>7-day live submission velocity</span>
-        <span className="font-mono tabular-nums font-semibold text-[#6941C6]">
+        <span className="font-mono tabular-nums font-semibold text-[#0B4F32]">
           {recentTotal} in last 7 days
         </span>
       </div>
       <div className="w-full overflow-hidden">
-        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-44" role="img" aria-label="Complaints over time line chart">
+        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-36 sm:h-44" role="img" aria-label="Complaints over time line chart">
           <defs>
             <linearGradient id="kustAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#9061F9" stopOpacity="0.32" />
-              <stop offset="100%" stopColor="#9061F9" stopOpacity="0.02" />
+              <stop offset="0%" stopColor="#0B4F32" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#0B4F32" stopOpacity="0.02" />
             </linearGradient>
           </defs>
 
@@ -106,7 +107,7 @@ export function ComplaintsOverTimeChart({ complaints }: ComplaintsChartProps) {
                 y1={y}
                 x2={width - padX}
                 y2={y}
-                stroke="#EAE6F8"
+                stroke="#E2E8F0"
                 strokeDasharray="4 4"
               />
             );
@@ -117,7 +118,7 @@ export function ComplaintsOverTimeChart({ complaints }: ComplaintsChartProps) {
             <path
               d={linePath}
               fill="none"
-              stroke="#6941C6"
+              stroke="#0B4F32"
               strokeWidth="3"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -131,14 +132,14 @@ export function ComplaintsOverTimeChart({ complaints }: ComplaintsChartProps) {
                 cy={pt.y}
                 r="4.5"
                 fill="#FFFFFF"
-                stroke="#6941C6"
+                stroke="#0B4F32"
                 strokeWidth="2.5"
               />
               <text
                 x={pt.x}
                 y={height - 4}
                 textAnchor="middle"
-                fill="#77748B"
+                fill="#64748B"
                 fontSize="10"
                 fontFamily="DM Sans, sans-serif"
               >
@@ -149,7 +150,7 @@ export function ComplaintsOverTimeChart({ complaints }: ComplaintsChartProps) {
                   x={pt.x}
                   y={Math.max(12, pt.y - 10)}
                   textAnchor="middle"
-                  fill="#24213A"
+                  fill="#0F172A"
                   fontSize="10"
                   fontWeight="600"
                   fontFamily="JetBrains Mono, monospace"
@@ -168,8 +169,10 @@ export function ComplaintsOverTimeChart({ complaints }: ComplaintsChartProps) {
 export function StatusDonutChart({ complaints }: ComplaintsChartProps) {
   const counts = useMemo(() => {
     const map: Record<ComplaintStatus, number> = {
+      Submitted: 0,
       Pending: 0,
       'Under Review': 0,
+      'In Progress': 0,
       Resolved: 0,
       Rejected: 0,
     };
@@ -183,19 +186,21 @@ export function StatusDonutChart({ complaints }: ComplaintsChartProps) {
   const radius = 54;
   const circumference = 2 * Math.PI * radius;
 
-  const segments = (Object.keys(STATUS_COLORS) as ComplaintStatus[]).map((status) => ({
-    status,
-    count: counts[status],
-    color: STATUS_COLORS[status],
-  }));
+  const segments = (Object.keys(STATUS_COLORS) as ComplaintStatus[])
+    .filter((status) => status !== 'Pending' || counts.Pending > 0)
+    .map((status) => ({
+      status,
+      count: counts[status],
+      color: STATUS_COLORS[status],
+    }));
 
   let runningOffset = 0;
 
   return (
-    <div className="flex flex-col sm:flex-row items-center gap-6">
-      <div className="relative w-36 h-36 shrink-0">
+    <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
+      <div className="relative w-32 h-32 sm:w-36 sm:h-36 shrink-0">
         <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90" role="img" aria-label="Complaint status breakdown donut chart">
-          <circle cx="70" cy="70" r={radius} fill="none" stroke="#F3EEFF" strokeWidth="16" />
+          <circle cx="70" cy="70" r={radius} fill="none" stroke="#F1F5F9" strokeWidth="16" />
           {total > 0 &&
             segments.map((seg) => {
               if (seg.count === 0) return null;
@@ -219,14 +224,14 @@ export function StatusDonutChart({ complaints }: ComplaintsChartProps) {
             })}
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="font-mono tabular-nums text-2xl font-bold text-[#24213A]">
+          <span className="font-mono tabular-nums text-2xl font-bold text-[#0F172A]">
             {total}
           </span>
-          <span className="text-[11px] font-medium text-[#77748B]">Total</span>
+          <span className="text-[11px] font-medium text-[#64748B]">Total</span>
         </div>
       </div>
 
-      <div className="flex-1 w-full space-y-2.5">
+      <div className="flex-1 w-full space-y-2">
         {segments.map((seg) => {
           const pct = total > 0 ? Math.round((seg.count / total) * 100) : 0;
           return (
@@ -236,11 +241,11 @@ export function StatusDonutChart({ complaints }: ComplaintsChartProps) {
                   className="w-2.5 h-2.5 rounded-full shrink-0"
                   style={{ backgroundColor: seg.color }}
                 />
-                <span className="font-medium text-[#24213A] truncate">{seg.status}</span>
+                <span className="font-medium text-[#0F172A] truncate">{seg.status}</span>
               </div>
               <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
-                <span className="font-semibold text-[#24213A]">{seg.count}</span>
-                <span className="text-[#77748B] w-9 text-right">{pct}%</span>
+                <span className="font-semibold text-[#0F172A]">{seg.count}</span>
+                <span className="text-[#64748B] w-9 text-right">{pct}%</span>
               </div>
             </div>
           );
@@ -260,7 +265,7 @@ export function DepartmentCategoryChart({ complaints }: ComplaintsChartProps) {
     return COMPLAINT_CATEGORIES.map((cat, idx) => ({
       name: cat,
       count: map.get(cat) || 0,
-      color: ['#6941C6', '#9061F9', '#21B8A6', '#FF786B', '#FFBD59'][idx % 5],
+      color: ['#0B4F32', '#0F766E', '#0F172A', '#D97706', '#2563EB'][idx % 5],
     })).sort((a, b) => b.count - a.count);
   }, [complaints]);
 
@@ -273,12 +278,12 @@ export function DepartmentCategoryChart({ complaints }: ComplaintsChartProps) {
         return (
           <div key={row.name}>
             <div className="flex items-center justify-between text-xs mb-1">
-              <span className="font-medium text-[#24213A] truncate pr-2">{row.name}</span>
-              <span className="font-mono tabular-nums font-semibold text-[#24213A]">
+              <span className="font-medium text-[#0F172A] truncate pr-2">{row.name}</span>
+              <span className="font-mono tabular-nums font-semibold text-[#0F172A]">
                 {row.count}
               </span>
             </div>
-            <div className="h-2 w-full bg-[#F3EEFF] rounded-full overflow-hidden">
+            <div className="h-2 w-full bg-[#F1F5F9] rounded-full overflow-hidden">
               <div
                 className="h-full rounded-full transition-all duration-500"
                 style={{
@@ -312,7 +317,7 @@ export function PriorityDistributionChart({ complaints }: ComplaintsChartProps) 
 
   return (
     <div className="space-y-4">
-      <div className="h-3 w-full rounded-full bg-[#F3EEFF] overflow-hidden flex">
+      <div className="h-3 w-full rounded-full bg-[#F1F5F9] overflow-hidden flex">
         {total > 0 &&
           COMPLAINT_PRIORITIES.map((p) => {
             const count = counts[p];
@@ -334,16 +339,16 @@ export function PriorityDistributionChart({ complaints }: ComplaintsChartProps) 
         {COMPLAINT_PRIORITIES.map((p) => (
           <div
             key={p}
-            className="p-3 rounded-xl bg-[#F8F7FC] border border-[#EAE6F8]"
+            className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]"
           >
-            <div className="flex items-center gap-1.5 text-xs text-[#77748B]">
+            <div className="flex items-center gap-1.5 text-xs text-[#64748B]">
               <span
                 className="w-2.5 h-2.5 rounded-full shrink-0"
                 style={{ backgroundColor: PRIORITY_COLORS[p] }}
               />
               <span>{p}</span>
             </div>
-            <div className="font-mono tabular-nums text-lg font-bold text-[#24213A] mt-1">
+            <div className="font-mono tabular-nums text-lg font-bold text-[#0F172A] mt-1">
               {counts[p]}
             </div>
           </div>
@@ -379,29 +384,29 @@ export function MonthlyActivityChart({ complaints }: ComplaintsChartProps) {
   const maxCount = Math.max(1, ...months.map((m) => m.count));
 
   return (
-    <div className="flex items-end justify-between gap-3 h-40 pt-4">
+    <div className="flex items-end justify-between gap-1.5 sm:gap-3 h-36 sm:h-40 pt-4">
       {months.map((m, idx) => {
         const pct = Math.round((m.count / maxCount) * 100);
         const barColors = [
-          'from-[#6941C6] to-[#9061F9]',
-          'from-[#21B8A6] to-[#5CE1D1]',
-          'from-[#FF786B] to-[#FF9D93]',
-          'from-[#9061F9] to-[#B794FF]',
-          'from-[#6941C6] to-[#9061F9]',
-          'from-[#21B8A6] to-[#5CE1D1]',
+          'from-[#0B4F32] to-[#059669]',
+          'from-[#0F766E] to-[#14B8A6]',
+          'from-[#0F172A] to-[#334155]',
+          'from-[#D97706] to-[#F59E0B]',
+          'from-[#0B4F32] to-[#059669]',
+          'from-[#0F766E] to-[#14B8A6]',
         ];
         return (
           <div key={m.key} className="flex-1 flex flex-col items-center gap-2 h-full justify-end">
-            <span className="font-mono tabular-nums text-[11px] font-semibold text-[#24213A]">
+            <span className="font-mono tabular-nums text-[11px] font-semibold text-[#0F172A]">
               {m.count}
             </span>
-            <div className="w-full max-w-[38px] flex-1 bg-[#F3EEFF] rounded-xl flex items-end overflow-hidden p-0.5">
+            <div className="w-full max-w-[38px] flex-1 bg-[#F1F5F9] rounded-xl flex items-end overflow-hidden p-0.5">
               <div
                 className={`w-full rounded-lg bg-gradient-to-t ${barColors[idx % barColors.length]} transition-all duration-500`}
                 style={{ height: `${m.count === 0 ? 6 : Math.max(14, pct)}%` }}
               />
             </div>
-            <span className="text-[11px] font-medium text-[#77748B]">{m.label}</span>
+            <span className="text-[11px] font-medium text-[#64748B]">{m.label}</span>
           </div>
         );
       })}

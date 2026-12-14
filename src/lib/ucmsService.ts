@@ -16,6 +16,7 @@ import {
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   DEFAULT_DEPARTMENTS,
+  type AdminAuditLogRecord,
   type ComplaintCategory,
   type ComplaintPriority,
   type ComplaintRecord,
@@ -23,7 +24,9 @@ import {
   type ComplaintUpdateRecord,
   type DepartmentRecord,
   type NotificationRecord,
+  type SystemSettingsRecord,
   type UserProfile,
+  type UserRole,
 } from '../types/ucms';
 import { apiUrl } from './apiBase';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
@@ -272,6 +275,9 @@ export async function submitComplaint(input: {
 export async function updateComplaintByAdmin(input: {
   complaint: ComplaintRecord;
   adminProfile: UserProfile;
+  title?: string;
+  description?: string;
+  category?: ComplaintCategory;
   newStatus: ComplaintStatus;
   newPriority: ComplaintPriority;
   departmentId: string;
@@ -282,6 +288,9 @@ export async function updateComplaintByAdmin(input: {
     await sessionApiFetch(`/api/admin/complaints/${encodeURIComponent(input.complaint.id)}`, {
       method: 'PATCH',
       body: JSON.stringify({
+        title: input.title,
+        description: input.description,
+        category: input.category,
         newStatus: input.newStatus,
         newPriority: input.newPriority,
         departmentId: input.departmentId,
@@ -299,9 +308,15 @@ export async function updateComplaintByAdmin(input: {
     const notifRef = doc(collection(db, 'notifications'));
 
     const remarksTrimmed = input.adminRemarks.trim().slice(0, 2000);
+    const firestoreStatus =
+      input.newStatus === 'Submitted'
+        ? 'Pending'
+        : input.newStatus === 'In Progress'
+          ? 'Under Review'
+          : input.newStatus;
 
     await updateDoc(complaintRef, {
-      status: input.newStatus,
+      status: firestoreStatus,
       priority: input.newPriority,
       assignedDepartmentId: input.departmentId.slice(0, 64),
       assignedDepartmentName: input.departmentName.slice(0, 120),
@@ -315,11 +330,11 @@ export async function updateComplaintByAdmin(input: {
       actorName: input.adminProfile.fullName.slice(0, 120),
       actorRole: 'admin',
       oldStatus: input.complaint.status,
-      newStatus: input.newStatus,
+      newStatus: firestoreStatus,
       departmentName: input.departmentName.slice(0, 120),
       remarks:
         remarksTrimmed ||
-        `Status changed from ${input.complaint.status} to ${input.newStatus}.`,
+        `Status changed from ${input.complaint.status} to ${firestoreStatus}.`,
       createdAt: serverTimestamp(),
     });
 
@@ -328,21 +343,205 @@ export async function updateComplaintByAdmin(input: {
       : '';
     const notifMessage = remarksTrimmed
       ? `${remarksTrimmed.slice(0, 380)}${deptSuffix}`
-      : `Status updated from ${input.complaint.status} to ${input.newStatus}.${deptSuffix}`;
+      : `Status updated from ${input.complaint.status} to ${firestoreStatus}.${deptSuffix}`;
 
     await setDoc(notifRef, {
       recipientUid: input.complaint.studentUid,
       complaintId: input.complaint.id,
       trackingId: input.complaint.trackingId,
-      title: `${input.complaint.trackingId} marked ${input.newStatus}`,
+      title: `${input.complaint.trackingId} marked ${firestoreStatus}`,
       message: notifMessage.slice(0, 500),
-      newStatus: input.newStatus,
+      newStatus: firestoreStatus,
       isRead: false,
       createdAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export async function deleteComplaintByAdmin(complaintId: string): Promise<void> {
+  if (!isUsingSessionApi()) {
+    throw new Error('Safe complaint archival requires session admin authentication.');
+  }
+  await sessionApiFetch(`/api/admin/complaints/${encodeURIComponent(complaintId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchStudentDetailByAdmin(uid: string): Promise<{
+  student: UserProfile;
+  complaints: ComplaintRecord[];
+}> {
+  return sessionApiFetch(`/api/admin/students/${encodeURIComponent(uid)}`);
+}
+
+export async function updateStudentByAdmin(
+  uid: string,
+  payload: {
+    fullName: string;
+    email: string;
+    studentId: string;
+    department: string;
+    program: string;
+    semester: string;
+    phone: string;
+    avatarUrl?: string;
+  },
+): Promise<{ user: UserProfile }> {
+  return sessionApiFetch(`/api/admin/students/${encodeURIComponent(uid)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function setStudentStatusByAdmin(
+  uid: string,
+  isActive: boolean,
+  reason = '',
+): Promise<{ user: UserProfile; message?: string }> {
+  return sessionApiFetch(`/api/admin/students/${encodeURIComponent(uid)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      isActive,
+      status: isActive ? 'active' : 'suspended',
+      reason,
+    }),
+  });
+}
+
+export async function resetStudentPasswordByAdmin(
+  uid: string,
+  newPassword: string,
+): Promise<{ message: string }> {
+  return sessionApiFetch(`/api/admin/students/${encodeURIComponent(uid)}/reset-password`, {
+    method: 'POST',
+    body: JSON.stringify({ newPassword }),
+  });
+}
+
+export async function removeStudentByAdmin(
+  uid: string,
+  reason = '',
+): Promise<{ user: UserProfile; message?: string }> {
+  return sessionApiFetch(`/api/admin/students/${encodeURIComponent(uid)}`, {
+    method: 'DELETE',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export async function restoreStudentByAdmin(
+  uid: string,
+  reason = '',
+): Promise<{ user: UserProfile; message?: string }> {
+  return sessionApiFetch(`/api/admin/students/${encodeURIComponent(uid)}/restore`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export async function deleteStudentByAdmin(uid: string): Promise<void> {
+  await removeStudentByAdmin(uid);
+}
+
+export async function fetchAdminsList(): Promise<UserProfile[]> {
+  return sessionApiFetch<UserProfile[]>('/api/admin/admins');
+}
+
+export async function createAdminAccount(payload: {
+  fullName: string;
+  email: string;
+  staffId: string;
+  department: string;
+  program: string;
+  phone: string;
+  role: 'admin' | 'super_admin';
+  password: string;
+}): Promise<{ user: UserProfile }> {
+  return sessionApiFetch('/api/admin/admins', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateAdminAccount(
+  uid: string,
+  payload: {
+    fullName: string;
+    department: string;
+    program: string;
+    phone: string;
+    role: UserRole;
+  },
+): Promise<{ user: UserProfile }> {
+  return sessionApiFetch(`/api/admin/admins/${encodeURIComponent(uid)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function setAdminStatus(uid: string, isActive: boolean): Promise<void> {
+  await sessionApiFetch(`/api/admin/admins/${encodeURIComponent(uid)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ isActive }),
+  });
+}
+
+export async function deleteAdminAccount(uid: string): Promise<void> {
+  await sessionApiFetch(`/api/admin/admins/${encodeURIComponent(uid)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function createDepartmentByAdmin(payload: {
+  name: string;
+  contactOffice: string;
+  slaHours: number;
+  description: string;
+}): Promise<DepartmentRecord> {
+  return sessionApiFetch('/api/admin/departments', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateDepartmentByAdmin(
+  deptId: string,
+  payload: {
+    name: string;
+    contactOffice: string;
+    slaHours: number;
+    description: string;
+  },
+): Promise<void> {
+  await sessionApiFetch(`/api/admin/departments/${encodeURIComponent(deptId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchAdminAuditLogs(actionType = 'All'): Promise<AdminAuditLogRecord[]> {
+  const qs = actionType && actionType !== 'All' ? `?actionType=${encodeURIComponent(actionType)}` : '';
+  return sessionApiFetch<AdminAuditLogRecord[]>(`/api/admin/audit-logs${qs}`);
+}
+
+export async function fetchAdminSettings(): Promise<SystemSettingsRecord> {
+  return sessionApiFetch<SystemSettingsRecord>('/api/admin/settings');
+}
+
+export async function updateAdminSettings(
+  payload: Partial<{
+    portalName: string;
+    allowStudentRegistration: boolean;
+    allowComplaintAttachments: boolean;
+    defaultSlaHours: number;
+    portalAnnouncement: string;
+  }>,
+): Promise<SystemSettingsRecord> {
+  return sessionApiFetch<SystemSettingsRecord>('/api/admin/settings', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
 }
 
 export function subscribeToComplaintUpdates(
@@ -474,11 +673,12 @@ export async function markAllNotificationsRead(ids: string[]): Promise<void> {
 export async function setStudentAdminRole(
   student: UserProfile,
   grantAdmin: boolean,
+  role?: UserRole,
 ): Promise<void> {
   if (isUsingSessionApi()) {
     await sessionApiFetch(`/api/admin/students/${encodeURIComponent(student.uid)}/role`, {
       method: 'PATCH',
-      body: JSON.stringify({ grantAdmin }),
+      body: JSON.stringify({ grantAdmin, role }),
     });
     return;
   }

@@ -6,8 +6,9 @@ import {
   ClipboardList,
   Clock,
   Eye,
+  FileText,
   Search,
-  Sparkles,
+  ShieldCheck,
   Users,
 } from 'lucide-react';
 import {
@@ -17,9 +18,7 @@ import {
   PriorityDistributionChart,
   StatusDonutChart,
 } from '../components/AnalyticsCharts';
-import { IllustrationImage } from '../components/IllustrationImage';
 import { PriorityLabel, StatusLabel } from '../components/StatusBadge';
-import { KUST_ARTWORK } from '../lib/artwork';
 import { formatDateTime, formatErrorMessage, toMillis } from '../lib/format';
 import { updateComplaintByAdmin } from '../lib/ucmsService';
 import {
@@ -83,8 +82,8 @@ export function AdminDashboardPage({
   const stats = useMemo(() => {
     const res = { total: complaints.length, pending: 0, underReview: 0, resolved: 0, rejected: 0 };
     for (const c of complaints) {
-      if (c.status === 'Pending') res.pending++;
-      else if (c.status === 'Under Review') res.underReview++;
+      if (c.status === 'Pending' || c.status === 'Submitted') res.pending++;
+      else if (c.status === 'Under Review' || c.status === 'In Progress') res.underReview++;
       else if (c.status === 'Resolved') res.resolved++;
       else if (c.status === 'Rejected') res.rejected++;
     }
@@ -154,56 +153,56 @@ export function AdminDashboardPage({
       value: studentsCount,
       subtitle: 'Registered student accounts',
       icon: Users,
-      gradient: 'from-[#6941C6] to-[#9061F9]',
-      shadow: 'shadow-[#6941C6]/20',
+      gradient: 'from-[#0F172A] to-[#1E293B]',
+      shadow: 'shadow-[#0F172A]/15',
     },
     {
       label: 'Total Complaints',
       value: stats.total,
       subtitle: `${stats.underReview} currently under review`,
       icon: ClipboardList,
-      gradient: 'from-[#21B8A6] to-[#129686]',
-      shadow: 'shadow-[#21B8A6]/20',
+      gradient: 'from-[#0B4F32] to-[#064E3B]',
+      shadow: 'shadow-[#0B4F32]/15',
     },
     {
       label: 'Pending Complaints',
       value: stats.pending,
       subtitle: 'Awaiting initial triage',
       icon: Clock,
-      gradient: 'from-[#FF786B] to-[#F25C69]',
-      shadow: 'shadow-[#FF786B]/20',
+      gradient: 'from-[#B45309] to-[#D97706]',
+      shadow: 'shadow-[#D97706]/15',
     },
     {
       label: 'Resolved Complaints',
       value: stats.resolved,
       subtitle: `${stats.rejected} rejected / closed`,
       icon: CheckCircle2,
-      gradient: 'from-[#845EF7] to-[#5B35B5]',
-      shadow: 'shadow-[#845EF7]/20',
+      gradient: 'from-[#047857] to-[#059669]',
+      shadow: 'shadow-[#059669]/15',
     },
   ];
 
   return (
-    <div className="space-y-6">
-      {/* Executive Welcome Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#6941C6] via-[#7A4CE0] to-[#21B8A6] text-white p-6 shadow-md shadow-[#6941C6]/15">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          <div className="lg:col-span-8 space-y-2.5">
+    <div className="space-y-5 sm:space-y-6">
+      {/* Executive Institutional Welcome Banner */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#064E3B] via-[#0B4F32] to-[#0F172A] text-white p-4 sm:p-6 shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 lg:gap-6">
+          <div className="space-y-2.5 max-w-2xl">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white/15 text-xs font-semibold">
-              <Sparkles className="w-3.5 h-3.5 text-[#FFBD59]" />
-              <span>KUST Campus Care · Administrative Operations</span>
+              <ShieldCheck className="w-3.5 h-3.5 text-[#FDE68A] shrink-0" />
+              <span>KUST Campus Care &middot; Administrative Operations</span>
             </div>
-            <h2 className="font-display text-xl sm:text-2xl font-bold">
+            <h2 className="font-display text-lg sm:text-2xl font-bold">
               Campus Grievance Command Center
             </h2>
-            <p className="text-xs sm:text-sm text-white/85 max-w-2xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-white/85 leading-relaxed">
               Monitor live submissions, route cases to the {departments.length || 9} campus departments, inspect analytics, and resolve student issues in real time.
             </p>
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => onNavigate('admin-complaints')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-[#6941C6] text-xs font-bold hover:bg-[#F3EEFF] transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] rounded-xl bg-white text-[#0B4F32] text-xs font-bold hover:bg-[#ECFDF5] transition-colors cursor-pointer"
               >
                 Open Complaint Manager
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -211,7 +210,7 @@ export function AdminDashboardPage({
               <button
                 type="button"
                 onClick={() => onNavigate('admin-analytics')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/15 text-white text-xs font-semibold hover:bg-white/25 transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] rounded-xl bg-white/15 text-white text-xs font-semibold hover:bg-white/25 transition-colors cursor-pointer"
               >
                 <BarChart3 className="w-3.5 h-3.5" />
                 Full Analytics
@@ -219,39 +218,43 @@ export function AdminDashboardPage({
             </div>
           </div>
 
-          <div className="lg:col-span-4 hidden sm:block">
-            <div className="rounded-xl overflow-hidden border border-white/25 bg-white/10 aspect-[16/9] max-w-xs ml-auto">
-              <IllustrationImage
-                src={KUST_ARTWORK.adminBanner}
-                alt="University administration workflow illustration"
-                fallbackTitle="Admin Operations"
-                className="w-full h-full object-cover"
-              />
+          <div className="grid grid-cols-2 lg:grid-cols-2 gap-3 shrink-0 text-xs">
+            <div className="px-4 py-3 rounded-xl bg-white/10 border border-white/15">
+              <div className="text-white/75">Active Offices</div>
+              <div className="font-display font-bold text-lg text-white tabular-nums mt-0.5">
+                {departments.length || 9}
+              </div>
+            </div>
+            <div className="px-4 py-3 rounded-xl bg-white/10 border border-white/15">
+              <div className="text-white/75">Active Triage</div>
+              <div className="font-display font-bold text-lg text-[#FDE68A] tabular-nums mt-0.5">
+                {stats.pending + stats.underReview}
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* 4 Colorful KPI Gradient Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {/* 4 Institutional KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
         {kpiCards.map((card) => {
           const Icon = card.icon;
           return (
             <div
               key={card.label}
-              className={`relative overflow-hidden rounded-2xl p-5 text-white bg-gradient-to-br ${card.gradient} shadow-lg ${card.shadow} transition-transform hover:-translate-y-0.5`}
+              className={`relative overflow-hidden rounded-2xl p-4 sm:p-5 text-white bg-gradient-to-br ${card.gradient} shadow-md ${card.shadow} transition-transform hover:-translate-y-0.5`}
             >
               <div
                 aria-hidden="true"
                 className="absolute -right-5 -bottom-6 w-24 h-24 rounded-full bg-white/10"
               />
-              <div className="flex items-center justify-between mb-3 relative">
+              <div className="flex items-center justify-between mb-2.5 sm:mb-3 relative">
                 <span className="text-xs font-semibold text-white/90">{card.label}</span>
-                <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
                   <Icon className="w-4 h-4 text-white" />
                 </div>
               </div>
-              <div className="font-display font-extrabold text-3xl tabular-nums relative">
+              <div className="font-display font-extrabold text-2xl sm:text-3xl tabular-nums relative">
                 {card.value}
               </div>
               <div className="text-xs text-white/80 mt-1 relative">{card.subtitle}</div>
@@ -261,26 +264,26 @@ export function AdminDashboardPage({
       </div>
 
       {/* Real-Data Analytics Grid Row 1 */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-7 bg-white border border-[#EAE6F8] rounded-2xl p-6 shadow-xs">
-          <div className="flex items-center justify-between pb-4 border-b border-[#EAE6F8] mb-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+        <section className="lg:col-span-7 bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 shadow-xs">
+          <div className="flex items-center justify-between pb-3.5 sm:pb-4 border-b border-[#E2E8F0] mb-4">
             <div>
-              <h3 className="font-display text-base font-bold text-[#24213A]">
+              <h3 className="font-display text-base font-bold text-[#0F172A]">
                 Complaints Over Time
               </h3>
-              <p className="text-xs text-[#77748B]">Daily incoming complaint trend</p>
+              <p className="text-xs text-[#64748B]">Daily incoming complaint trend</p>
             </div>
           </div>
           <ComplaintsOverTimeChart complaints={complaints} />
         </section>
 
-        <section className="lg:col-span-5 bg-white border border-[#EAE6F8] rounded-2xl p-6 shadow-xs">
-          <div className="flex items-center justify-between pb-4 border-b border-[#EAE6F8] mb-4">
+        <section className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 shadow-xs">
+          <div className="flex items-center justify-between pb-3.5 sm:pb-4 border-b border-[#E2E8F0] mb-4">
             <div>
-              <h3 className="font-display text-base font-bold text-[#24213A]">
+              <h3 className="font-display text-base font-bold text-[#0F172A]">
                 Complaint Status Breakdown
               </h3>
-              <p className="text-xs text-[#77748B]">Live distribution across stages</p>
+              <p className="text-xs text-[#64748B]">Live distribution across stages</p>
             </div>
           </div>
           <StatusDonutChart complaints={complaints} />
@@ -288,35 +291,35 @@ export function AdminDashboardPage({
       </div>
 
       {/* Real-Data Analytics Grid Row 2 */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-6 bg-white border border-[#EAE6F8] rounded-2xl p-6 shadow-xs">
-          <div className="flex items-center justify-between pb-4 border-b border-[#EAE6F8] mb-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+        <section className="lg:col-span-6 bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 shadow-xs">
+          <div className="flex items-center justify-between pb-3.5 sm:pb-4 border-b border-[#E2E8F0] mb-4">
             <div>
-              <h3 className="font-display text-base font-bold text-[#24213A]">
+              <h3 className="font-display text-base font-bold text-[#0F172A]">
                 Department &amp; Category Volume
               </h3>
-              <p className="text-xs text-[#77748B]">Real distribution by intake category</p>
+              <p className="text-xs text-[#64748B]">Real distribution by intake category</p>
             </div>
           </div>
           <DepartmentCategoryChart complaints={complaints} />
         </section>
 
-        <section className="lg:col-span-6 bg-white border border-[#EAE6F8] rounded-2xl p-6 shadow-xs flex flex-col justify-between gap-6">
+        <section className="lg:col-span-6 bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col justify-between gap-5 sm:gap-6">
           <div>
-            <div className="flex items-center justify-between pb-4 border-b border-[#EAE6F8] mb-4">
+            <div className="flex items-center justify-between pb-3.5 sm:pb-4 border-b border-[#E2E8F0] mb-4">
               <div>
-                <h3 className="font-display text-base font-bold text-[#24213A]">
+                <h3 className="font-display text-base font-bold text-[#0F172A]">
                   Priority Distribution
                 </h3>
-                <p className="text-xs text-[#77748B]">Urgency mix across all complaints</p>
+                <p className="text-xs text-[#64748B]">Urgency mix across all complaints</p>
               </div>
             </div>
             <PriorityDistributionChart complaints={complaints} />
           </div>
 
-          <div className="pt-4 border-t border-[#EAE6F8]">
+          <div className="pt-4 border-t border-[#E2E8F0]">
             <div className="flex items-center justify-between mb-2">
-              <h4 className="font-display text-sm font-bold text-[#24213A]">
+              <h4 className="font-display text-sm font-bold text-[#0F172A]">
                 Monthly Activity (6 Months)
               </h4>
             </div>
@@ -326,20 +329,20 @@ export function AdminDashboardPage({
       </div>
 
       {/* Management Table with Search, Filter, Sort, Pagination & Quick Actions */}
-      <section className="bg-white border border-[#EAE6F8] rounded-2xl overflow-hidden shadow-xs">
-        <div className="px-6 py-4 border-b border-[#EAE6F8] flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+      <section className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden shadow-xs">
+        <div className="px-4 sm:px-6 py-4 border-b border-[#E2E8F0] flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div>
-            <h3 className="font-display text-base font-bold text-[#24213A]">
+            <h3 className="font-display text-base font-bold text-[#0F172A]">
               Complaint Management Queue
             </h3>
-            <p className="text-xs text-[#77748B] tabular-nums">
+            <p className="text-xs text-[#64748B] tabular-nums">
               {filteredAndSorted.length} matching records
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative w-full sm:w-56">
-              <Search className="w-3.5 h-3.5 text-[#77748B] absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:flex xl:flex-wrap items-center gap-2.5">
+            <div className="relative sm:col-span-2 xl:w-56">
+              <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
@@ -348,7 +351,7 @@ export function AdminDashboardPage({
                   setPage(1);
                 }}
                 placeholder="Search ID, student, title..."
-                className="w-full pl-8 pr-3 py-2 text-xs bg-[#F8F7FC] border border-[#E5E1F2] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#9061F9]/25 focus:border-[#6941C6]"
+                className="w-full min-h-[40px] pl-8 pr-3 py-2 text-xs bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
               />
             </div>
 
@@ -358,7 +361,7 @@ export function AdminDashboardPage({
                 setCategoryFilter(e.target.value);
                 setPage(1);
               }}
-              className="px-3 py-2 text-xs font-medium bg-[#F8F7FC] border border-[#E5E1F2] rounded-xl focus:outline-none focus:border-[#6941C6]"
+              className="w-full xl:w-auto min-h-[40px] px-3 py-2 text-xs font-medium bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:border-[#0B4F32]"
             >
               <option value="All">All Categories</option>
               {COMPLAINT_CATEGORIES.map((cat) => (
@@ -374,7 +377,7 @@ export function AdminDashboardPage({
                 setStatusFilter(e.target.value as 'All' | ComplaintStatus);
                 setPage(1);
               }}
-              className="px-3 py-2 text-xs font-medium bg-[#F8F7FC] border border-[#E5E1F2] rounded-xl focus:outline-none focus:border-[#6941C6]"
+              className="w-full xl:w-auto min-h-[40px] px-3 py-2 text-xs font-medium bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:border-[#0B4F32]"
             >
               <option value="All">All Statuses</option>
               {COMPLAINT_STATUSES.map((s) => (
@@ -389,7 +392,7 @@ export function AdminDashboardPage({
               onChange={(e) =>
                 setSortBy(e.target.value as 'newest' | 'oldest' | 'priority' | 'status')
               }
-              className="px-3 py-2 text-xs font-medium bg-[#F8F7FC] border border-[#E5E1F2] rounded-xl focus:outline-none focus:border-[#6941C6]"
+              className="w-full sm:col-span-2 xl:w-auto min-h-[40px] px-3 py-2 text-xs font-medium bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:border-[#0B4F32]"
             >
               <option value="newest">Sort: Newest</option>
               <option value="oldest">Sort: Oldest</option>
@@ -400,45 +403,108 @@ export function AdminDashboardPage({
         </div>
 
         {actionNotice && (
-          <div className="mx-6 mt-4 p-3 rounded-xl border border-[#21B8A6]/35 bg-[#E6FAF7] text-xs font-medium text-[#0F766E]">
+          <div className="mx-4 sm:mx-6 mt-4 p-3 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-xs font-medium text-[#064E3B] break-words">
             {actionNotice}
           </div>
         )}
         {actionError && (
-          <div className="mx-6 mt-4 p-3 rounded-xl border border-[#FF786B]/40 bg-[#FFF0EE] text-xs font-medium text-[#C53030] break-words">
+          <div className="mx-4 sm:mx-6 mt-4 p-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-xs font-medium text-[#B91C1C] break-words">
             {actionError}
           </div>
         )}
 
         {loading ? (
-          <div className="p-6 space-y-3">
+          <div className="p-4 sm:p-6 space-y-3">
             {[1, 2, 3].map((r) => (
-              <div key={r} className="h-12 bg-[#F3EEFF]/70 rounded-xl animate-pulse" />
+              <div key={r} className="h-12 bg-[#F1F5F9] rounded-xl animate-pulse" />
             ))}
           </div>
         ) : pagedComplaints.length === 0 ? (
-          <div className="p-10 text-center">
-            <div className="w-44 aspect-[4/3] mx-auto mb-4 rounded-2xl overflow-hidden border border-[#EAE6F8] bg-[#F8F7FC]">
-              <IllustrationImage
-                src={KUST_ARTWORK.emptyState}
-                alt="No complaints in queue illustration"
-                fallbackTitle="No Matching Complaints"
-                className="w-full h-full object-cover"
-              />
+          <div className="p-8 sm:p-10 text-center">
+            <div className="w-12 h-12 mx-auto mb-3 rounded-2xl bg-[#ECFDF5] border border-[#A7F3D0] text-[#0B4F32] flex items-center justify-center">
+              <FileText className="w-6 h-6" />
             </div>
-            <p className="font-display text-sm font-bold text-[#24213A] mb-1">
+            <p className="font-display text-sm font-bold text-[#0F172A] mb-1">
               No matching complaints found
             </p>
-            <p className="text-xs text-[#77748B]">
+            <p className="text-xs text-[#64748B]">
               Try adjusting your search or filter selections.
             </p>
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            {/* Mobile & Small Tablet Stacked Cards */}
+            <div className="md:hidden divide-y divide-[#F1F5F9]">
+              {pagedComplaints.map((c) => {
+                const isBusy = busyId === c.id;
+                return (
+                  <div key={c.id} className="p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold text-[#0B4F32]">
+                        {c.trackingId}
+                      </span>
+                      <StatusLabel status={c.status} />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-semibold text-[#0F172A] break-words">
+                        {c.title}
+                      </h4>
+                      <div className="text-xs text-[#64748B] mt-0.5">
+                        {c.assignedDepartmentName || c.category}
+                      </div>
+                    </div>
+                    <div className="text-xs text-[#475569] break-words">
+                      <span className="font-semibold text-[#0F172A]">{c.studentName}</span>{' '}
+                      <span className="text-[#64748B] break-all">
+                        ({c.studentIdNumber || c.studentEmail})
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <PriorityLabel priority={c.priority} />
+                      <span className="font-mono tabular-nums text-[11px] text-[#64748B]">
+                        {formatDateTime(c.createdAt)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onSelectComplaintForManage(c.id)}
+                        className="inline-flex items-center justify-center gap-1 px-3 min-h-[38px] text-xs font-semibold text-[#0B4F32] bg-[#ECFDF5] hover:bg-[#D1FAE5] rounded-xl transition-colors cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        Details
+                      </button>
+                      {c.status !== 'Under Review' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleQuickStatus(c, 'Under Review')}
+                          className="px-3 min-h-[38px] text-xs font-semibold text-[#0F766E] bg-[#F0FDFA] border border-[#99F6E4] hover:bg-[#CCFBF1] rounded-xl disabled:opacity-50 transition-colors cursor-pointer"
+                        >
+                          Review
+                        </button>
+                      )}
+                      {c.status !== 'Resolved' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleQuickStatus(c, 'Resolved')}
+                          className="px-3 min-h-[38px] text-xs font-semibold text-white bg-[#0B4F32] hover:bg-[#064E3B] rounded-xl disabled:opacity-50 transition-colors cursor-pointer"
+                        >
+                          Resolve
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-[#EAE6F8] bg-[#F8F7FC] text-xs font-semibold text-[#77748B]">
+                  <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#64748B]">
                     <th className="py-3 px-6">Complaint ID</th>
                     <th className="py-3 px-4">Student Name</th>
                     <th className="py-3 px-4">Department &amp; Category</th>
@@ -448,29 +514,29 @@ export function AdminDashboardPage({
                     <th className="py-3 px-6 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#F0ECFA] text-sm">
+                <tbody className="divide-y divide-[#F1F5F9] text-sm">
                   {pagedComplaints.map((c) => {
                     const isBusy = busyId === c.id;
                     return (
-                      <tr key={c.id} className="hover:bg-[#F8F7FC]/90 transition-colors">
-                        <td className="py-3.5 px-6 font-mono text-xs font-bold text-[#6941C6] whitespace-nowrap">
+                      <tr key={c.id} className="hover:bg-[#F8FAFC] transition-colors">
+                        <td className="py-3.5 px-6 font-mono text-xs font-bold text-[#0B4F32] whitespace-nowrap">
                           {c.trackingId}
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="text-xs font-semibold text-[#24213A]">{c.studentName}</div>
-                          <div className="text-[11px] text-[#77748B]">
+                          <div className="text-xs font-semibold text-[#0F172A]">{c.studentName}</div>
+                          <div className="text-[11px] text-[#64748B]">
                             {c.studentIdNumber || c.studentEmail}
                           </div>
                         </td>
                         <td className="py-3.5 px-4 min-w-[200px]">
-                          <div className="text-xs font-semibold text-[#24213A] truncate max-w-xs">
+                          <div className="text-xs font-semibold text-[#0F172A] truncate max-w-xs">
                             {c.title}
                           </div>
-                          <div className="text-[11px] text-[#77748B]">
+                          <div className="text-[11px] text-[#64748B]">
                             {c.assignedDepartmentName || c.category}
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 text-xs font-mono tabular-nums text-[#77748B] whitespace-nowrap">
+                        <td className="py-3.5 px-4 text-xs font-mono tabular-nums text-[#64748B] whitespace-nowrap">
                           {formatDateTime(c.createdAt)}
                         </td>
                         <td className="py-3.5 px-4">
@@ -484,7 +550,7 @@ export function AdminDashboardPage({
                             <button
                               type="button"
                               onClick={() => onSelectComplaintForManage(c.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#6941C6] bg-[#F3EEFF] hover:bg-[#E7DCFF] rounded-lg transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#0B4F32] bg-[#ECFDF5] hover:bg-[#D1FAE5] rounded-lg transition-colors cursor-pointer"
                             >
                               <Eye className="w-3 h-3" />
                               Details
@@ -494,7 +560,7 @@ export function AdminDashboardPage({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => void handleQuickStatus(c, 'Under Review')}
-                                className="px-2.5 py-1.5 text-xs font-semibold text-[#0F766E] bg-[#E6FAF7] hover:bg-[#CCF5EE] rounded-lg disabled:opacity-50 transition-colors cursor-pointer"
+                                className="px-2.5 py-1.5 text-xs font-semibold text-[#0F766E] bg-[#F0FDFA] border border-[#99F6E4] hover:bg-[#CCFBF1] rounded-lg disabled:opacity-50 transition-colors cursor-pointer"
                               >
                                 Review
                               </button>
@@ -504,7 +570,7 @@ export function AdminDashboardPage({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => void handleQuickStatus(c, 'Resolved')}
-                                className="px-2.5 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-[#6941C6] to-[#9061F9] hover:brightness-105 rounded-lg disabled:opacity-50 transition-all cursor-pointer"
+                                className="px-2.5 py-1.5 text-xs font-semibold text-white bg-[#0B4F32] hover:bg-[#064E3B] rounded-lg disabled:opacity-50 transition-colors cursor-pointer"
                               >
                                 Resolve
                               </button>
@@ -520,7 +586,7 @@ export function AdminDashboardPage({
 
             {/* Pagination Bar */}
             {totalPages > 1 && (
-              <div className="px-6 py-3.5 border-t border-[#EAE6F8] bg-[#F8F7FC] flex items-center justify-between text-xs text-[#77748B]">
+              <div className="px-4 sm:px-6 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#64748B]">
                 <span className="tabular-nums">
                   Page {safePage} of {totalPages}
                 </span>
@@ -529,7 +595,7 @@ export function AdminDashboardPage({
                     type="button"
                     disabled={safePage <= 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="px-3 py-1.5 rounded-lg bg-white border border-[#E5E1F2] font-semibold text-[#24213A] disabled:opacity-45 hover:bg-[#F3EEFF] cursor-pointer"
+                    className="flex-1 sm:flex-initial px-3.5 min-h-[38px] rounded-lg bg-white border border-[#E2E8F0] font-semibold text-[#0F172A] disabled:opacity-45 hover:bg-[#F1F5F9] cursor-pointer"
                   >
                     Previous
                   </button>
@@ -537,7 +603,7 @@ export function AdminDashboardPage({
                     type="button"
                     disabled={safePage >= totalPages}
                     onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    className="px-3 py-1.5 rounded-lg bg-white border border-[#E5E1F2] font-semibold text-[#24213A] disabled:opacity-45 hover:bg-[#F3EEFF] cursor-pointer"
+                    className="flex-1 sm:flex-initial px-3.5 min-h-[38px] rounded-lg bg-white border border-[#E2E8F0] font-semibold text-[#0F172A] disabled:opacity-45 hover:bg-[#F1F5F9] cursor-pointer"
                   >
                     Next
                   </button>

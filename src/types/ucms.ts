@@ -17,8 +17,10 @@ export const COMPLAINT_CATEGORIES = [
 export type ComplaintCategory = (typeof COMPLAINT_CATEGORIES)[number];
 
 export const COMPLAINT_STATUSES = [
+  'Submitted',
   'Pending',
   'Under Review',
+  'In Progress',
   'Resolved',
   'Rejected',
 ] as const;
@@ -29,7 +31,8 @@ export const COMPLAINT_PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'] as const
 
 export type ComplaintPriority = (typeof COMPLAINT_PRIORITIES)[number];
 
-export type UserRole = 'student' | 'admin';
+export type UserRole = 'student' | 'admin' | 'super_admin';
+export type AccountStatus = 'active' | 'suspended' | 'removed';
 
 export interface UserProfile {
   uid: string;
@@ -38,8 +41,17 @@ export interface UserProfile {
   studentId: string;
   program: string;
   department: string;
+  semester?: string;
   phone: string;
+  avatarUrl?: string;
   role: UserRole;
+  accountStatus?: AccountStatus;
+  isActive?: boolean;
+  deletedAt?: string;
+  removedAt?: string;
+  removedBy?: string;
+  statusReason?: string;
+  complaintCount?: number;
   createdAt?: TimestampValue;
   updatedAt?: TimestampValue;
 }
@@ -70,6 +82,7 @@ export interface ComplaintRecord {
   adminRemarks: string;
   attachmentUrl: string;
   attachmentName: string;
+  deletedAt?: string;
   createdAt?: TimestampValue;
   updatedAt?: TimestampValue;
 }
@@ -99,6 +112,35 @@ export interface NotificationRecord {
   createdAt?: TimestampValue;
 }
 
+export interface AdminAuditLogRecord {
+  id: string;
+  adminUid: string;
+  adminName: string;
+  adminEmail: string;
+  actionType: string;
+  targetType: string;
+  targetId: string;
+  targetLabel: string;
+  previousValues: string;
+  updatedValues: string;
+  createdAt?: TimestampValue;
+}
+
+export interface SystemSettingsRecord {
+  portalName: string;
+  allowStudentRegistration: string;
+  allowComplaintAttachments: string;
+  defaultSlaHours: string;
+  portalAnnouncement: string;
+}
+
+export interface PortalConfigRecord {
+  portalName: string;
+  allowStudentRegistration: boolean;
+  allowComplaintAttachments: boolean;
+  portalAnnouncement: string;
+}
+
 export type AppView =
   | 'landing'
   | 'auth'
@@ -108,12 +150,16 @@ export type AppView =
   | 'track-complaint'
   | 'notifications'
   | 'profile'
+  | 'edit-profile'
+  | 'change-password'
   | 'settings'
   | 'admin-dashboard'
   | 'admin-complaints'
   | 'admin-students'
   | 'admin-departments'
   | 'admin-analytics'
+  | 'admin-management'
+  | 'admin-audit-logs'
   | 'api-docs';
 
 export const DEFAULT_DEPARTMENTS: Omit<DepartmentRecord, 'createdAt'>[] = [
@@ -181,5 +227,18 @@ export const DEFAULT_DEPARTMENTS: Omit<DepartmentRecord, 'createdAt'>[] = [
     description: 'General campus welfare, student organizations, and interdisciplinary matters.',
   },
 ];
+
+export const SEMESTER_OPTIONS = [
+  '1st Semester',
+  '2nd Semester',
+  '3rd Semester',
+  '4th Semester',
+  '5th Semester',
+  '6th Semester',
+  '7th Semester',
+  '8th Semester',
+  'Graduate / MS',
+  'PhD Research',
+] as const;
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'mryousaf065@gmail.com';

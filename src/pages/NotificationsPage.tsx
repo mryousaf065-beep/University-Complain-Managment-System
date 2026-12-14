@@ -1,8 +1,6 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Bell, Check, Clock } from 'lucide-react';
-import { IllustrationImage } from '../components/IllustrationImage';
+import { ArrowRight, Bell, Check, CheckCircle2, Clock } from 'lucide-react';
 import { PriorityLabel, StatusLabel } from '../components/StatusBadge';
-import { KUST_ARTWORK } from '../lib/artwork';
 import { formatDateTime } from '../lib/format';
 import { markAllNotificationsRead, markNotificationRead } from '../lib/ucmsService';
 import type { ComplaintRecord, NotificationRecord } from '../types/ucms';
@@ -39,76 +37,77 @@ export function NotificationsPage({
 
   const pendingQueue = useMemo(
     () =>
-      complaints.filter((c) => c.status === 'Pending' || c.status === 'Under Review'),
+      complaints.filter(
+        (c) =>
+          c.status === 'Submitted' ||
+          c.status === 'Pending' ||
+          c.status === 'Under Review' ||
+          c.status === 'In Progress',
+      ),
     [complaints],
   );
 
   if (isAdmin) {
     return (
-      <div className="space-y-6">
-        <div className="bg-white border border-[#EAE6F8] rounded-2xl p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#F3EEFF] text-[#6941C6] flex items-center justify-center">
+      <div className="space-y-5 sm:space-y-6">
+        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#ECFDF5] text-[#0B4F32] flex items-center justify-center shrink-0">
               <Bell className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="font-display text-lg font-bold text-[#24213A]">
+            <div className="min-w-0">
+              <h2 className="font-display text-lg font-bold text-[#0F172A]">
                 Admin Triage Alerts
               </h2>
-              <p className="text-xs text-[#77748B]">
-                Live feed of Pending and Under Review student submissions requiring attention.
+              <p className="text-xs text-[#64748B]">
+                Live feed of Submitted, Pending, Under Review, and In Progress student complaints.
               </p>
             </div>
           </div>
-          <span className="px-3.5 py-1.5 rounded-xl bg-[#FFF0EE] text-xs font-bold text-[#C53030] font-mono tabular-nums self-start sm:self-auto">
+          <span className="px-3.5 py-1.5 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-xs font-bold text-[#B45309] font-mono tabular-nums self-start sm:self-auto shrink-0">
             {pendingQueue.length} active cases
           </span>
         </div>
 
         {pendingQueue.length === 0 ? (
-          <div className="bg-white border border-[#EAE6F8] rounded-2xl p-10 text-center shadow-xs">
-            <div className="w-44 aspect-[4/3] mx-auto mb-4 rounded-2xl overflow-hidden border border-[#EAE6F8] bg-[#F8F7FC]">
-              <IllustrationImage
-                src={KUST_ARTWORK.emptyState}
-                alt="All admin alerts clear illustration"
-                fallbackTitle="Inbox Clear"
-                className="w-full h-full object-cover"
-              />
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl p-8 sm:p-10 text-center shadow-xs">
+            <div className="w-12 h-12 mx-auto mb-4 rounded-2xl bg-[#ECFDF5] border border-[#A7F3D0] text-[#0B4F32] flex items-center justify-center">
+              <CheckCircle2 className="w-6 h-6" />
             </div>
-            <p className="font-display text-base font-bold text-[#24213A]">
+            <p className="font-display text-base font-bold text-[#0F172A]">
               All caught up!
             </p>
-            <p className="text-xs text-[#77748B] mt-1">
+            <p className="text-xs text-[#64748B] mt-1">
               There are no pending or active review complaints awaiting administrative action.
             </p>
           </div>
         ) : (
-          <div className="bg-white border border-[#EAE6F8] rounded-2xl divide-y divide-[#F0ECFA] overflow-hidden shadow-xs">
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl divide-y divide-[#F1F5F9] overflow-hidden shadow-xs">
             {pendingQueue.map((c) => (
               <div
                 key={c.id}
-                className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#F8F7FC] transition-colors"
+                className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 hover:bg-[#F8FAFC] transition-colors"
               >
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-mono font-bold text-[#6941C6]">{c.trackingId}</span>
+                    <span className="font-mono font-bold text-[#0B4F32]">{c.trackingId}</span>
                     <StatusLabel status={c.status} />
                     <PriorityLabel priority={c.priority} />
-                    <span className="inline-flex items-center gap-1 text-[11px] text-[#77748B] tabular-nums">
+                    <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B] tabular-nums">
                       <Clock className="w-3 h-3" />
                       {formatDateTime(c.createdAt)}
                     </span>
                   </div>
-                  <div className="font-semibold text-sm text-[#24213A] truncate">{c.title}</div>
-                  <div className="text-xs text-[#77748B]">
-                    Submitted by <span className="font-medium text-[#24213A]">{c.studentName}</span> · {c.category}
+                  <div className="font-semibold text-sm text-[#0F172A] break-words sm:truncate">{c.title}</div>
+                  <div className="text-xs text-[#64748B] break-words">
+                    Submitted by <span className="font-medium text-[#0F172A]">{c.studentName}</span> &middot; {c.category}
                   </div>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => onSelectComplaintForManage(c.id)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F3EEFF] text-xs font-semibold text-[#6941C6] hover:bg-[#E7DCFF] whitespace-nowrap shrink-0 cursor-pointer"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] rounded-xl bg-[#ECFDF5] text-xs font-semibold text-[#0B4F32] hover:bg-[#D1FAE5] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Review Case
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -122,29 +121,29 @@ export function NotificationsPage({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="bg-white border border-[#EAE6F8] rounded-2xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#F3EEFF] text-[#6941C6] flex items-center justify-center">
+    <div className="space-y-5 sm:space-y-6">
+      <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-[#ECFDF5] text-[#0B4F32] flex items-center justify-center shrink-0">
             <Bell className="w-5 h-5" />
           </div>
-          <div>
-            <h2 className="font-display text-lg font-bold text-[#24213A]">
+          <div className="min-w-0">
+            <h2 className="font-display text-lg font-bold text-[#0F172A]">
               My Notifications
             </h2>
-            <p className="text-xs text-[#77748B] tabular-nums">
+            <p className="text-xs text-[#64748B] tabular-nums">
               {unreadIds.length} unread update{unreadIds.length === 1 ? '' : 's'}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex p-1 bg-[#F3EEFF] rounded-xl">
+          <div className="inline-flex p-1 bg-[#F1F5F9] rounded-xl">
             <button
               type="button"
               onClick={() => setFilterMode('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                filterMode === 'all' ? 'bg-white text-[#6941C6] shadow-xs' : 'text-[#5C5873]'
+              className={`px-3 min-h-[34px] rounded-lg text-xs font-semibold cursor-pointer ${
+                filterMode === 'all' ? 'bg-white text-[#0B4F32] shadow-xs' : 'text-[#475569]'
               }`}
             >
               All
@@ -152,8 +151,8 @@ export function NotificationsPage({
             <button
               type="button"
               onClick={() => setFilterMode('unread')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                filterMode === 'unread' ? 'bg-white text-[#6941C6] shadow-xs' : 'text-[#5C5873]'
+              className={`px-3 min-h-[34px] rounded-lg text-xs font-semibold cursor-pointer ${
+                filterMode === 'unread' ? 'bg-white text-[#0B4F32] shadow-xs' : 'text-[#475569]'
               }`}
             >
               Unread
@@ -164,7 +163,7 @@ export function NotificationsPage({
             <button
               type="button"
               onClick={() => void markAllNotificationsRead(unreadIds).then(() => onDataRefresh?.())}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#6941C6] to-[#9061F9] text-white text-xs font-semibold hover:brightness-105 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[38px] rounded-xl bg-[#0B4F32] hover:bg-[#064E3B] text-white text-xs font-semibold cursor-pointer"
             >
               <Check className="w-3.5 h-3.5" />
               Mark all read
@@ -174,29 +173,24 @@ export function NotificationsPage({
       </div>
 
       {visibleNotifications.length === 0 ? (
-        <div className="bg-white border border-[#EAE6F8] rounded-2xl p-10 text-center shadow-xs">
-          <div className="w-44 aspect-[4/3] mx-auto mb-4 rounded-2xl overflow-hidden border border-[#EAE6F8] bg-[#F8F7FC]">
-            <IllustrationImage
-              src={KUST_ARTWORK.emptyState}
-              alt="No notifications empty state illustration"
-              fallbackTitle="No Notifications"
-              className="w-full h-full object-cover"
-            />
+        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-8 sm:p-10 text-center shadow-xs">
+          <div className="w-12 h-12 mx-auto mb-4 rounded-2xl bg-[#ECFDF5] border border-[#A7F3D0] text-[#0B4F32] flex items-center justify-center">
+            <Bell className="w-6 h-6" />
           </div>
-          <p className="font-display text-base font-bold text-[#24213A]">
+          <p className="font-display text-base font-bold text-[#0F172A]">
             {filterMode === 'unread' ? 'No unread notifications' : 'No notifications yet'}
           </p>
-          <p className="text-xs text-[#77748B] mt-1">
+          <p className="text-xs text-[#64748B] mt-1">
             You will be notified here whenever an administrator updates or routes your complaints.
           </p>
         </div>
       ) : (
-        <div className="bg-white border border-[#EAE6F8] rounded-2xl divide-y divide-[#F0ECFA] overflow-hidden shadow-xs">
+        <div className="bg-white border border-[#E2E8F0] rounded-2xl divide-y divide-[#F1F5F9] overflow-hidden shadow-xs">
           {visibleNotifications.map((notif) => (
             <div
               key={notif.id}
-              className={`p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
-                notif.isRead ? 'bg-white' : 'bg-[#F3EEFF]/45'
+              className={`p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 transition-colors ${
+                notif.isRead ? 'bg-white' : 'bg-[#ECFDF5]/45'
               }`}
             >
               <button
@@ -208,22 +202,22 @@ export function NotificationsPage({
                 className="text-left flex-1 min-w-0 cursor-pointer space-y-1"
               >
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-mono font-bold text-[#6941C6]">{notif.trackingId}</span>
+                  <span className="font-mono font-bold text-[#0B4F32]">{notif.trackingId}</span>
                   <StatusLabel status={notif.newStatus} />
-                  <span className="text-[11px] text-[#77748B] tabular-nums">
+                  <span className="text-[11px] text-[#64748B] tabular-nums">
                     {formatDateTime(notif.createdAt)}
                   </span>
                 </div>
-                <div className="font-semibold text-sm text-[#24213A]">{notif.title}</div>
-                <p className="text-xs text-[#5C5873] leading-relaxed">{notif.message}</p>
+                <div className="font-semibold text-sm text-[#0F172A] break-words">{notif.title}</div>
+                <p className="text-xs text-[#475569] leading-relaxed break-words">{notif.message}</p>
               </button>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {!notif.isRead && (
                   <button
                     type="button"
                     onClick={() => void markNotificationRead(notif.id).then(() => onDataRefresh?.())}
-                    className="px-3 py-1.5 rounded-xl bg-white border border-[#E5E1F2] text-xs font-semibold text-[#6941C6] hover:bg-[#F3EEFF] cursor-pointer"
+                    className="px-3 min-h-[38px] rounded-xl bg-white border border-[#E2E8F0] text-xs font-semibold text-[#0B4F32] hover:bg-[#ECFDF5] cursor-pointer"
                   >
                     Mark read
                   </button>
@@ -231,7 +225,7 @@ export function NotificationsPage({
                 <button
                   type="button"
                   onClick={() => onInspectComplaint(notif.trackingId)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#F3EEFF] text-xs font-semibold text-[#6941C6] hover:bg-[#E7DCFF] cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3.5 min-h-[38px] rounded-xl bg-[#ECFDF5] text-xs font-semibold text-[#0B4F32] hover:bg-[#D1FAE5] cursor-pointer"
                 >
                   Open
                   <ArrowRight className="w-3 h-3" />

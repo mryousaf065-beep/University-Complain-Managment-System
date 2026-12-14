@@ -1,4 +1,4 @@
-import type { UserProfile } from '../types/ucms';
+import type { PortalConfigRecord, UserProfile } from '../types/ucms';
 import { apiUrl } from './apiBase';
 
 export class ApiRequestError extends Error {
@@ -34,15 +34,19 @@ interface AuthErrorPayload {
   retryAfterSeconds?: number;
 }
 
-async function postJson<T>(url: string, body: unknown): Promise<T> {
+async function requestAuthJson<T>(
+  url: string,
+  method: 'POST' | 'PATCH' | 'GET',
+  body?: unknown,
+): Promise<T> {
   const targetUrl = apiUrl(url);
   let response: Response;
   try {
     response = await fetch(targetUrl, {
-      method: 'POST',
+      method,
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
     throw new ApiRequestError(
@@ -58,7 +62,7 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     try {
       data = JSON.parse(rawText) as T & AuthErrorPayload;
     } catch {
-      // Non-JSON response (e.g., proxy HTML 404/502/500 page)
+      // Non-JSON response
     }
   }
 
@@ -83,6 +87,14 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   return data;
 }
 
+export async function fetchPortalConfig(): Promise<PortalConfigRecord | null> {
+  try {
+    return await requestAuthJson<PortalConfigRecord>('/api/auth/portal-config', 'GET');
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchSessionMe(): Promise<{
   authenticated: boolean;
   user: UserProfile | null;
@@ -103,6 +115,7 @@ export async function signupAccount(input: {
   studentId: string;
   department: string;
   program?: string;
+  semester?: string;
   phone?: string;
   password: string;
   confirmPassword: string;
@@ -110,7 +123,7 @@ export async function signupAccount(input: {
   message: string;
   user?: UserProfile;
 }> {
-  return postJson('/api/auth/signup', input);
+  return requestAuthJson('/api/auth/signup', 'POST', input);
 }
 
 export async function loginWithEmailPassword(input: {
@@ -120,7 +133,7 @@ export async function loginWithEmailPassword(input: {
   message: string;
   user: UserProfile;
 }> {
-  return postJson('/api/auth/login', input);
+  return requestAuthJson('/api/auth/login', 'POST', input);
 }
 
 export async function logoutSession(): Promise<void> {
@@ -128,4 +141,51 @@ export async function logoutSession(): Promise<void> {
     method: 'POST',
     credentials: 'include',
   }).catch(() => undefined);
+}
+
+export async function updateMyProfile(input: {
+  fullName: string;
+  phone: string;
+  semester?: string;
+  avatarUrl?: string;
+  department?: string;
+  program?: string;
+}): Promise<{ message: string; user: UserProfile }> {
+  return requestAuthJson('/api/auth/profile', 'PATCH', input);
+}
+
+export async function changeMyPassword(input: {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}): Promise<{ message: string }> {
+  return requestAuthJson('/api/auth/password', 'PATCH', input);
+}
+
+export async function uploadAvatarImage(file: File): Promise<string> {
+  const allowedTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
+  if (!allowedTypes.has(file.type)) {
+    throw new Error('Profile picture must be a PNG, JPG, or WEBP image.');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Profile picture must be 5 MB or smaller.');
+  }
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const response = await fetch(apiUrl('/api/uploads'), {
+    method: 'POST',
+    credentials: 'include',
+    body: formData,
+  });
+
+  const payload = (await response.json().catch(() => ({}))) as {
+    url?: string;
+    detail?: string;
+  };
+  if (!response.ok || !payload.url) {
+    throw new Error(payload.detail || 'Profile picture upload failed.');
+  }
+  return payload.url.startsWith('/') ? apiUrl(payload.url) : payload.url;
 }

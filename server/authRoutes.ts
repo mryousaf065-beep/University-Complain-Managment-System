@@ -6,6 +6,10 @@ import {
   SESSION_TTL_MS,
   checkRateLimit,
   db,
+  getSystemSettingsMap,
+  isAdminRole,
+  isSuperAdminUser,
+  resolveUserAccountStatus,
   sanitizeUserForClient,
   signSessionToken,
   verifySignedSessionToken,
@@ -21,6 +25,18 @@ const DUMMY_PASSWORD_HASH = '$2b$12$C6UzMDM.H6dfI/f/IKcEeO9z0uF7gQ2sP3N6rT1zD5H8
 export interface SessionAuthedRequest extends Request {
   sessionUser?: DbUserRow;
   sessionId?: string;
+}
+
+export function isValidSafeAvatarUrl(raw: string): boolean {
+  if (!raw) return true;
+  if (raw.length > 500) return false;
+  if (/^\/api\/uploads\/[a-f0-9-]+\.(png|jpg|jpeg|webp)$/i.test(raw)) return true;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 export function getClientIp(req: Request): string {
@@ -109,7 +125,9 @@ export function verifySameOriginCsrf(req: Request, res: Response, next: NextFunc
     next();
     return;
   }
-  const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim();
   try {
     const originHost = new URL(origin).host;
     if (hostHeader && originHost !== hostHeader) {
@@ -141,7 +159,7 @@ export function getAuthenticatedSession(req: Request): { user: DbUserRow; sessio
     )
     .get(sessionId) as (DbUserRow & { sid: string; s_expires_at: number }) | undefined;
 
-  if (!row || now >= row.s_expires_at || row.is_active !== 1) {
+  if (!row || now >= row.s_expires_at || resolveUserAccountStatus(row) !== 'active') {
     if (row) {
       db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
     }
@@ -171,8 +189,20 @@ export function requireSessionAdmin(
   res: Response,
   next: NextFunction,
 ): void {
-  if (!req.sessionUser || req.sessionUser.role !== 'admin') {
+  if (!req.sessionUser || !isAdminRole(req.sessionUser.role)) {
     res.status(403).json({ detail: 'Administrator privileges required.' });
+    return;
+  }
+  next();
+}
+
+export function requireSessionSuperAdmin(
+  req: SessionAuthedRequest,
+  res: Response,
+  next: NextFunction,
+): void {
+  if (!req.sessionUser || !isSuperAdminUser(req.sessionUser)) {
+    res.status(403).json({ detail: 'Super Administrator privileges required for this operation.' });
     return;
   }
   next();
@@ -182,7 +212,26 @@ export const authRouter = Router();
 
 authRouter.use(verifySameOriginCsrf);
 
+authRouter.get('/portal-config', (_req: Request, res: Response) => {
+  const settings = getSystemSettingsMap();
+  res.json({
+    portalName: settings.portalName || 'KUST Campus Care',
+    allowStudentRegistration: settings.allowStudentRegistration !== 'false',
+    allowComplaintAttachments: settings.allowComplaintAttachments !== 'false',
+    portalAnnouncement: settings.portalAnnouncement || '',
+  });
+});
+
 async function handleSignup(req: Request, res: Response): Promise<void> {
+  const settings = getSystemSettingsMap();
+  if (settings.allowStudentRegistration === 'false') {
+    res.status(403).json({
+      detail: 'Self-registration is currently disabled by university administration.',
+      code: 'REGISTRATION_DISABLED',
+    });
+    return;
+  }
+
   const body = (req.body || {}) as Record<string, unknown>;
   const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -192,6 +241,7 @@ async function handleSignup(req: Request, res: Response): Promise<void> {
     typeof body.program === 'string' && body.program.trim()
       ? body.program.trim().slice(0, 120)
       : 'University Degree Program';
+  const semester = typeof body.semester === 'string' ? body.semester.trim().slice(0, 40) : '1st Semester';
   const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 30) : '';
   const password = typeof body.password === 'string' ? body.password : '';
   const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
@@ -260,14 +310,15 @@ async function handleSignup(req: Request, res: Response): Promise<void> {
   const passwordHash = await bcrypt.hash(password, 12);
   const nowIso = new Date().toISOString();
   const uid = `usr_${crypto.randomUUID().replace(/-/g, '')}`;
-  const role = email === BOOTSTRAPPED_ADMIN_EMAIL ? 'admin' : 'student';
+  const role = email === BOOTSTRAPPED_ADMIN_EMAIL ? 'super_admin' : 'student';
 
   try {
     db.prepare(
       `INSERT INTO users (
-        uid, full_name, email, student_id, program, department, phone,
-        password_hash, email_verified, role, is_active, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, ?, ?)`,
+        uid, full_name, email, student_id, program, department, semester, phone, avatar_url,
+        password_hash, email_verified, role, is_active, account_status, deleted_at, removed_at,
+        removed_by, status_reason, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, 1, ?, 1, 'active', '', '', '', '', ?, ?)`,
     ).run(
       uid,
       fullName,
@@ -275,6 +326,7 @@ async function handleSignup(req: Request, res: Response): Promise<void> {
       studentId,
       program,
       department,
+      semester,
       phone,
       passwordHash,
       role,
@@ -355,8 +407,20 @@ authRouter.post('/login', async (req: Request, res: Response) => {
     return;
   }
 
-  if (user.is_active !== 1) {
-    res.status(403).json({ detail: 'Account is deactivated. Contact campus administration.' });
+  const accountStatus = resolveUserAccountStatus(user);
+  if (accountStatus === 'removed') {
+    res.status(403).json({
+      detail: 'This student account has been removed from the portal. Contact campus administration.',
+      code: 'ACCOUNT_REMOVED',
+    });
+    return;
+  }
+
+  if (accountStatus === 'suspended') {
+    res.status(403).json({
+      detail: 'This account is currently suspended. Contact campus administration.',
+      code: 'ACCOUNT_SUSPENDED',
+    });
     return;
   }
 
@@ -403,6 +467,146 @@ authRouter.get('/me', (req: Request, res: Response) => {
     user: sanitizeUserForClient(auth.user),
   });
 });
+
+// Self-service Profile Update (strictly scoped to req.sessionUser.uid; students cannot change protected identity or role)
+authRouter.patch('/profile', requireSessionAuth, (req: SessionAuthedRequest, res: Response) => {
+  const user = req.sessionUser!;
+  const body = (req.body || {}) as Record<string, unknown>;
+
+  // Explicitly block privilege escalation, account status tampering, or protected identity tampering
+  if (
+    body.role !== undefined ||
+    body.isActive !== undefined ||
+    body.accountStatus !== undefined ||
+    body.deletedAt !== undefined ||
+    body.removedAt !== undefined ||
+    body.removedBy !== undefined ||
+    body.statusReason !== undefined ||
+    (typeof body.uid === 'string' && body.uid !== user.uid)
+  ) {
+    res.status(403).json({
+      detail: 'Unauthorized attempt to modify account role, status, or ownership.',
+    });
+    return;
+  }
+
+  if (!isAdminRole(user.role)) {
+    if (
+      (typeof body.email === 'string' && body.email.trim().toLowerCase() !== user.email.toLowerCase()) ||
+      (typeof body.studentId === 'string' && body.studentId.trim() !== user.student_id) ||
+      (typeof body.department === 'string' && body.department.trim() !== user.department) ||
+      (typeof body.program === 'string' && body.program.trim() !== user.program)
+    ) {
+      res.status(403).json({
+        detail:
+          'Students cannot modify protected university identity fields (Email, Student ID, Department, or Degree Program). Contact an administrator.',
+      });
+      return;
+    }
+  }
+
+  const fullName =
+    typeof body.fullName === 'string' ? body.fullName.trim() : user.full_name;
+  const phone =
+    typeof body.phone === 'string' ? body.phone.trim().slice(0, 30) : user.phone;
+  const semester =
+    typeof body.semester === 'string' ? body.semester.trim().slice(0, 40) : user.semester;
+  const avatarUrl =
+    typeof body.avatarUrl === 'string' ? body.avatarUrl.trim() : user.avatar_url;
+
+  const department = isAdminRole(user.role) && typeof body.department === 'string'
+    ? body.department.trim().slice(0, 120)
+    : user.department;
+  const program = isAdminRole(user.role) && typeof body.program === 'string'
+    ? body.program.trim().slice(0, 120)
+    : user.program;
+
+  if (fullName.length < 2 || fullName.length > 120) {
+    res.status(400).json({ detail: 'Full name must be between 2 and 120 characters.' });
+    return;
+  }
+  if (!isValidSafeAvatarUrl(avatarUrl)) {
+    res.status(400).json({ detail: 'Invalid profile picture URL.' });
+    return;
+  }
+  if (isAdminRole(user.role) && department.length < 2) {
+    res.status(400).json({ detail: 'Department must be at least 2 characters.' });
+    return;
+  }
+
+  const nowIso = new Date().toISOString();
+  db.prepare(
+    `UPDATE users
+     SET full_name = ?, phone = ?, semester = ?, avatar_url = ?, department = ?, program = ?, updated_at = ?
+     WHERE uid = ?`,
+  ).run(fullName, phone, semester, avatarUrl, department, program, nowIso, user.uid);
+
+  const updated = db
+    .prepare('SELECT * FROM users WHERE uid = ?')
+    .get(user.uid) as DbUserRow | undefined;
+
+  res.json({
+    message: 'Profile updated successfully.',
+    user: updated ? sanitizeUserForClient(updated) : sanitizeUserForClient(user),
+  });
+});
+
+// Self-service Secure Password Change (requires current password verification)
+authRouter.patch(
+  '/password',
+  requireSessionAuth,
+  async (req: SessionAuthedRequest, res: Response) => {
+    const user = req.sessionUser!;
+    const currentSessionId = req.sessionId!;
+    const body = (req.body || {}) as Record<string, unknown>;
+
+    const rate = checkRateLimit(`pwd_change:${user.uid}`, 10, 15 * 60 * 1000);
+    if (!rate.allowed) {
+      res.status(429).json({
+        detail: `Too many password update attempts. Please try again in ${rate.retryAfterSeconds}s.`,
+        retryAfterSeconds: rate.retryAfterSeconds,
+      });
+      return;
+    }
+
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      res.status(400).json({
+        detail: 'Current password, new password, and confirm password are required.',
+      });
+      return;
+    }
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      res.status(400).json({ detail: 'New password must be between 8 and 128 characters.' });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      res.status(400).json({ detail: 'New password and confirm password do not match.' });
+      return;
+    }
+
+    const validCurrent = await bcrypt.compare(currentPassword, user.password_hash);
+    if (!validCurrent) {
+      res.status(401).json({ detail: 'Current password is incorrect.' });
+      return;
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 12);
+    const nowIso = new Date().toISOString();
+    db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE uid = ?').run(
+      newHash,
+      nowIso,
+      user.uid,
+    );
+    // Invalidate other active sessions for security
+    db.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').run(user.id, currentSessionId);
+
+    res.json({ message: 'Password updated successfully.' });
+  },
+);
 
 authRouter.use((req: Request, res: Response) => {
   res.status(404).json({

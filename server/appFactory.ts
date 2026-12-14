@@ -170,9 +170,23 @@ export const OPENAPI_SPEC = {
         responses: { '200': { description: 'Session status and user profile' } },
       },
     },
+    '/api/auth/profile': {
+      patch: {
+        summary: 'Update authenticated user permitted profile fields (self-only)',
+        tags: ['Profile'],
+        responses: { '200': { description: 'Profile updated' } },
+      },
+    },
+    '/api/auth/password': {
+      patch: {
+        summary: 'Change authenticated user password after current password verification',
+        tags: ['Profile'],
+        responses: { '200': { description: 'Password updated' } },
+      },
+    },
     '/api/complaints': {
       get: {
-        summary: 'List complaints for the authenticated student or admin',
+        summary: 'List active complaints for the authenticated student or admin',
         tags: ['Complaints'],
         responses: { '200': { description: 'Array of complaints' } },
       },
@@ -191,23 +205,71 @@ export const OPENAPI_SPEC = {
     },
     '/api/admin/complaints/{complaintId}': {
       patch: {
-        summary: 'Admin: Update status, assign department, and add remarks (triggers notification)',
+        summary: 'Admin: Edit complaint, update status, assign department, and notify student',
         tags: ['Admin'],
-        responses: { '200': { description: 'Complaint updated' } },
+        responses: { '200': { description: 'Complaint updated and logged' } },
+      },
+      delete: {
+        summary: 'Admin: Safely archive/soft-delete a complaint with audit log',
+        tags: ['Admin'],
+        responses: { '200': { description: 'Complaint archived' } },
       },
     },
     '/api/admin/students': {
       get: {
-        summary: 'Admin: List all registered university students',
+        summary: 'Admin: List all registered university accounts with complaint counts',
         tags: ['Admin'],
-        responses: { '200': { description: 'Registered students list' } },
+        responses: { '200': { description: 'Registered accounts list' } },
+      },
+    },
+    '/api/admin/students/{uid}': {
+      get: {
+        summary: 'Admin: View complete student profile and complaint history',
+        tags: ['Admin'],
+        responses: { '200': { description: 'Student profile and complaints' } },
+      },
+      patch: {
+        summary: 'Admin: Update student profile fields with audit trail',
+        tags: ['Admin'],
+        responses: { '200': { description: 'Student updated' } },
+      },
+      delete: {
+        summary: 'Admin: Soft-delete student account while preserving complaint & audit history',
+        tags: ['Admin'],
+        responses: { '200': { description: 'Student account archived' } },
+      },
+    },
+    '/api/admin/students/{uid}/status': {
+      patch: {
+        summary: 'Admin: Activate or deactivate a student account',
+        tags: ['Admin'],
+        responses: { '200': { description: 'Account activation updated' } },
+      },
+    },
+    '/api/admin/admins': {
+      get: {
+        summary: 'Super Admin: List administrator accounts',
+        tags: ['Super Admin'],
+        responses: { '200': { description: 'Administrator list' } },
+      },
+      post: {
+        summary: 'Super Admin: Create a new administrator account',
+        tags: ['Super Admin'],
+        responses: { '201': { description: 'Administrator account created' } },
+      },
+    },
+    '/api/admin/audit-logs': {
+      get: {
+        summary: 'Admin: Read immutable administrative activity logs',
+        tags: ['Audit'],
+        responses: { '200': { description: 'Chronological audit logs' } },
       },
     },
     '/api/uploads': {
       post: {
-        summary: 'Upload validated complaint evidence attachment (PNG, JPG, WEBP, PDF <= 5 MB)',
+        summary: 'Upload validated complaint evidence or profile picture (PNG, JPG, WEBP, PDF <= 5 MB)',
         tags: ['Attachments'],
-        responses: { '201': { description: 'Uploaded attachment metadata' } },
+        responses: { '201': { description: 'Uploaded file metadata' } },
       },
     },
   },

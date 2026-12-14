@@ -49,34 +49,41 @@ export function ApiDocsPage({
   }, []);
 
   return (
-    <div className={isInsidePortal ? 'space-y-6' : 'min-h-screen bg-[#F8F7FC] py-8 px-6'}>
+    <div className={isInsidePortal ? 'space-y-6' : 'min-h-dvh bg-[#F8FAFC] py-5 px-4 sm:py-8 sm:px-6'}>
       <div className={isInsidePortal ? 'space-y-6' : 'max-w-5xl mx-auto space-y-6'}>
         {!isInsidePortal && (
-          <div className="flex items-center justify-between gap-4 pb-2">
-            <PortalLogo size="md" showSubtitle={true} />
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
+            <div className="min-w-0 flex-1">
+              <PortalLogo
+                size="md"
+                showSubtitle={true}
+                hideSubtitleOnXs={true}
+                subtitleText="Kohat University of Science & Technology"
+              />
+            </div>
             <button
               type="button"
               onClick={() => onBack('landing')}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-[#EAE6F8] text-xs font-semibold text-[#24213A] hover:bg-[#F3EEFF] cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-white border border-[#E2E8F0] text-xs font-semibold text-[#0F172A] hover:bg-[#ECFDF5] hover:border-[#0B4F32] shrink-0 cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4 text-[#6941C6]" />
+              <ArrowLeft className="w-4 h-4 text-[#0B4F32]" />
               Back to Home
             </button>
           </div>
         )}
 
-        <section className="bg-white border border-[#EAE6F8] rounded-2xl p-6 shadow-xs">
+        <section className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 shadow-xs">
           <div className="flex items-center gap-3 mb-2">
-            <div className="w-9 h-9 rounded-xl bg-[#F3EEFF] text-[#6941C6] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[#ECFDF5] text-[#0B4F32] flex items-center justify-center">
               <Server className="w-5 h-5" />
             </div>
-            <h1 className="font-display text-xl font-bold text-[#24213A]">
+            <h1 className="font-display text-xl font-bold text-[#0F172A]">
               REST API, WebSocket &amp; Database Architecture
             </h1>
           </div>
-          <p className="text-sm text-[#5C5873] leading-relaxed">
+          <p className="text-sm text-[#475569] leading-relaxed">
             KUST Campus Care runs on synchronized backend APIs, HTTP-only authentication sessions, Firestore real-time listeners, and validated Express attachment storage. For self-hosting, the repository also includes a Python + FastAPI + SQLAlchemy + MySQL backend in{' '}
-            <code className="font-mono text-xs bg-[#F3EEFF] text-[#6941C6] px-1.5 py-0.5 rounded-md">
+            <code className="font-mono text-xs bg-[#ECFDF5] text-[#0B4F32] px-1.5 py-0.5 rounded-md">
               backend_fastapi/
             </code>
             .
@@ -84,76 +91,76 @@ export function ApiDocsPage({
         </section>
 
         {/* Schema */}
-        <section className="bg-white border border-[#EAE6F8] rounded-2xl overflow-hidden shadow-xs">
-          <div className="px-6 py-4 border-b border-[#EAE6F8] bg-[#F8F7FC] flex items-center gap-2">
-            <Database className="w-4 h-4 text-[#6941C6]" />
-            <h2 className="font-display text-sm font-bold text-[#24213A]">
+        <section className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden shadow-xs">
+          <div className="px-4 sm:px-6 py-4 border-b border-[#E2E8F0] bg-[#F8FAFC] flex items-center gap-2">
+            <Database className="w-4 h-4 text-[#0B4F32] shrink-0" />
+            <h2 className="font-display text-sm font-bold text-[#0F172A]">
               Database Schema: university_complaint_system
             </h2>
           </div>
-          <div className="divide-y divide-[#F0ECFA]">
+          <div className="divide-y divide-[#F1F5F9]">
             {MYSQL_TABLES.map((t) => (
               <div
                 key={t.name}
-                className="px-6 py-3.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6"
+                className="px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-6"
               >
-                <span className="font-mono text-xs font-bold text-[#6941C6] w-44 shrink-0">
+                <span className="font-mono text-xs font-bold text-[#0B4F32] sm:w-44 shrink-0">
                   {t.name}
                 </span>
-                <span className="text-sm text-[#5C5873]">{t.summary}</span>
+                <span className="text-xs sm:text-sm text-[#475569]">{t.summary}</span>
               </div>
             ))}
           </div>
         </section>
 
         {/* OpenAPI Endpoints */}
-        <section className="bg-white border border-[#EAE6F8] rounded-2xl overflow-hidden shadow-xs">
-          <div className="px-6 py-4 border-b border-[#EAE6F8] bg-[#F8F7FC] flex items-center justify-between">
-            <h2 className="font-display text-sm font-bold text-[#24213A]">
+        <section className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden shadow-xs">
+          <div className="px-4 sm:px-6 py-4 border-b border-[#E2E8F0] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-sm font-bold text-[#0F172A]">
               API Endpoints (Swagger / OpenAPI 3.1)
             </h2>
             <a
               href={apiUrl('/api/openapi.json')}
               target="_blank"
               rel="noreferrer"
-              className="text-xs font-mono font-semibold text-[#6941C6] hover:underline"
+              className="text-xs font-mono font-semibold text-[#0B4F32] hover:underline"
             >
               /api/openapi.json
             </a>
           </div>
-          <div className="divide-y divide-[#F0ECFA]">
+          <div className="divide-y divide-[#F1F5F9]">
             {spec ? (
               Object.entries(spec.paths).flatMap(([route, methods]) =>
                 Object.entries(methods).map(([method, meta]) => (
                   <div
                     key={`${method}-${route}`}
-                    className="px-6 py-3.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"
+                    className="px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"
                   >
-                    <span className="font-mono text-xs font-bold uppercase px-2 py-0.5 rounded-md bg-[#F3EEFF] text-[#6941C6] w-16 text-center shrink-0">
+                    <span className="font-mono text-xs font-bold uppercase px-2 py-0.5 rounded-md bg-[#ECFDF5] text-[#0B4F32] w-16 text-center shrink-0">
                       {method}
                     </span>
-                    <span className="font-mono text-xs font-semibold text-[#24213A] w-72 shrink-0">
+                    <span className="font-mono text-xs font-semibold text-[#0F172A] sm:w-72 shrink-0 break-all">
                       {route}
                     </span>
-                    <span className="text-xs text-[#5C5873]">{meta.summary}</span>
+                    <span className="text-xs text-[#475569]">{meta.summary}</span>
                   </div>
                 )),
               )
             ) : (
-              <div className="p-6 text-xs text-[#77748B]">Loading OpenAPI specification...</div>
+              <div className="p-6 text-xs text-[#64748B]">Loading OpenAPI specification...</div>
             )}
           </div>
         </section>
 
         {/* Quick Local Setup */}
-        <section className="bg-white border border-[#EAE6F8] rounded-2xl p-6 space-y-3 shadow-xs">
+        <section className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 space-y-3 shadow-xs">
           <div className="flex items-center gap-2">
-            <Terminal className="w-4 h-4 text-[#21B8A6]" />
-            <h2 className="font-display text-sm font-bold text-[#24213A]">
+            <Terminal className="w-4 h-4 text-[#D97706]" />
+            <h2 className="font-display text-sm font-bold text-[#0F172A]">
               Local FastAPI + MySQL Quick Start
             </h2>
           </div>
-          <pre className="p-4 bg-[#24213A] text-[#F8F7FC] rounded-xl text-xs font-mono overflow-x-auto leading-relaxed">
+          <pre className="p-4 bg-[#0F172A] text-[#F8FAFC] rounded-xl text-xs font-mono overflow-x-auto leading-relaxed">
 {`# 1. Import MySQL schema
 mysql -u root -p < backend_fastapi/database/schema.sql
 
