@@ -35,22 +35,6 @@ class StudentRegisterRequest(BaseModel):
         return self
 
 
-class VerifyOtpRequest(BaseModel):
-    email: EmailStr
-    otp: str = Field(pattern=r"^\d{6}$")
-
-
-class ResendOtpRequest(BaseModel):
-    email: EmailStr
-
-
-class OtpDispatchResponse(BaseModel):
-    message: str
-    email: EmailStr
-    expires_in_seconds: int = 300
-    resend_cooldown_seconds: int = 60
-
-
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
@@ -65,10 +49,14 @@ class UserOut(BaseModel):
     department: str | None
     phone: str | None
     role: Literal["student", "admin"]
-    email_verified: bool
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class SignupResponse(BaseModel):
+    message: str
+    user: UserOut
 
 
 class TokenResponse(BaseModel):

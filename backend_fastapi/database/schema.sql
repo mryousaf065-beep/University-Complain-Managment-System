@@ -20,32 +20,11 @@ CREATE TABLE IF NOT EXISTS users (
   department VARCHAR(120) NULL,
   phone VARCHAR(30) NULL,
   role ENUM('student', 'admin') NOT NULL DEFAULT 'student',
-  email_verified BOOLEAN NOT NULL DEFAULT FALSE,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_users_role (role),
-  INDEX idx_users_student_id (student_id),
-  INDEX idx_users_email_verified (email_verified)
-) ENGINE=InnoDB;
-
--- 1b. Email OTP Verification Sessions (Hashed OTPs, never plaintext)
-CREATE TABLE IF NOT EXISTS email_otps (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  email VARCHAR(160) NOT NULL,
-  otp_hash VARCHAR(160) NOT NULL,
-  expires_at DATETIME NOT NULL,
-  attempts INT UNSIGNED NOT NULL DEFAULT 0,
-  max_attempts INT UNSIGNED NOT NULL DEFAULT 5,
-  last_sent_at DATETIME NOT NULL,
-  invalidated BOOLEAN NOT NULL DEFAULT FALSE,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_email_otps_user
-    FOREIGN KEY (user_id) REFERENCES users(id)
-    ON DELETE CASCADE ON UPDATE CASCADE,
-  INDEX idx_email_otps_email (email),
-  INDEX idx_email_otps_user (user_id, invalidated)
+  INDEX idx_users_student_id (student_id)
 ) ENGINE=InnoDB;
 
 -- 2. Departments Table

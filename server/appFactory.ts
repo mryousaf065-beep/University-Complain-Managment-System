@@ -14,7 +14,6 @@ import {
   verifySameOriginCsrf,
 } from './authRoutes.ts';
 import { complaintRouter } from './complaintRoutes.ts';
-import { getEmailConfigurationStatus } from './emailService.ts';
 
 const IS_SERVERLESS = Boolean(
   process.env.NETLIFY ||
@@ -140,33 +139,19 @@ export const OPENAPI_SPEC = {
     title: 'University Complaint Management System (UCMS) API',
     version: '1.1.0',
     description:
-      'REST & Real-Time API specification for email OTP authentication, student grievance registration, tracking, department routing, and administrative resolution.',
+      'REST & Real-Time API specification for user authentication, student grievance registration, tracking, department routing, and administrative resolution.',
   },
   paths: {
     '/api/auth/signup': {
       post: {
-        summary: 'Validate student signup details, store pending verification, and dispatch a 6-digit email OTP',
+        summary: 'Register a new student account with email and password',
         tags: ['Authentication'],
-        responses: { '201': { description: 'OTP sent to user email address' } },
-      },
-    },
-    '/api/auth/verify-otp': {
-      post: {
-        summary: 'Verify 6-digit email OTP (5-minute expiry, max 5 attempts) and create verified account',
-        tags: ['Authentication'],
-        responses: { '200': { description: 'Email verified and account created; ready for login' } },
-      },
-    },
-    '/api/auth/resend-otp': {
-      post: {
-        summary: 'Resend 6-digit email verification OTP (60-second cooldown)',
-        tags: ['Authentication'],
-        responses: { '200': { description: 'Fresh OTP dispatched to email' } },
+        responses: { '201': { description: 'Account created and ready for login' } },
       },
     },
     '/api/auth/login': {
       post: {
-        summary: 'Authenticate verified user and issue HTTP-only session cookie',
+        summary: 'Authenticate user and issue HTTP-only session cookie',
         tags: ['Authentication'],
         responses: { '200': { description: 'Authenticated session established' } },
       },
@@ -261,13 +246,9 @@ export function createApiApp(): Express {
   });
 
   app.get('/api/health', (_req, res) => {
-    const emailStatus = getEmailConfigurationStatus();
     res.json({
       status: 'ok',
       service: 'ucms-server',
-      emailConfigured: emailStatus.configured,
-      emailProvider: emailStatus.provider,
-      hasEmailFrom: emailStatus.hasEmailFrom,
     });
   });
 

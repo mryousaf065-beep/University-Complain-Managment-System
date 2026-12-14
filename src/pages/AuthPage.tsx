@@ -1,27 +1,17 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ClipboardEvent,
-  type FormEvent,
-  type KeyboardEvent,
-} from 'react';
+import { useState, type FormEvent } from 'react';
 import type { User } from 'firebase/auth';
 import { signInWithPopup, signOut } from 'firebase/auth';
 import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Clock,
   Eye,
   EyeOff,
   Lock,
-  Mail,
-  RefreshCw,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import { ApiRequestError, loginWithEmailPassword, resendEmailOtp, signupWithEmailOtp, verifyEmailOtp } from '../lib/authApi';
+import { ApiRequestError, loginWithEmailPassword, signupAccount } from '../lib/authApi';
 import { auth, googleProvider } from '../lib/firebase';
 import { formatErrorMessage } from '../lib/format';
 import { createOrUpdateUserProfile } from '../lib/ucmsService';
@@ -36,14 +26,7 @@ interface AuthPageProps {
   onNavigate: (view: AppView) => void;
 }
 
-type AuthScreenMode = 'login' | 'signup' | 'otp';
-
-function formatCountdown(totalSeconds: number): string {
-  const clamped = Math.max(0, totalSeconds);
-  const mins = Math.floor(clamped / 60);
-  const secs = clamped % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
+type AuthScreenMode = 'login' | 'signup';
 
 export function AuthPage({
   firebaseUser,
@@ -60,7 +43,6 @@ export function AuthPage({
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
   const [duplicateEmailPrompt, setDuplicateEmailPrompt] = useState(false);
-  const [unverifiedEmailPrompt, setUnverifiedEmailPrompt] = useState<string | null>(null);
 
   // Login form state
   const [loginEmail, setLoginEmail] = useState('');
@@ -78,15 +60,6 @@ export function AuthPage({
   const [showSignupPassword, setShowSignupPassword] = useState(false);
   const [signingUp, setSigningUp] = useState(false);
 
-  // OTP Verification state
-  const [pendingEmail, setPendingEmail] = useState('');
-  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
-  const [otpExpiresIn, setOtpExpiresIn] = useState(300);
-  const [resendCooldown, setResendCooldown] = useState(60);
-  const [verifyingOtp, setVerifyingOtp] = useState(false);
-  const [resendingOtp, setResendingOtp] = useState(false);
-  const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
-
   // Google Sign-In & Firebase Profile completion state
   const [signingInGoogle, setSigningInGoogle] = useState(false);
   const [fullName, setFullName] = useState(
@@ -98,43 +71,11 @@ export function AuthPage({
   const [phone, setPhone] = useState(profile?.phone || '');
   const [savingProfile, setSavingProfile] = useState(false);
 
-  // Countdown timers on OTP screen
-  useEffect(() => {
-    if (screenMode !== 'otp') return;
-    const timer = window.setInterval(() => {
-      setOtpExpiresIn((prev) => (prev > 0 ? prev - 1 : 0));
-      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [screenMode]);
-
-  // Focus first OTP box when entering OTP screen
-  useEffect(() => {
-    if (screenMode === 'otp') {
-      window.setTimeout(() => otpInputRefs.current[0]?.focus(), 50);
-    }
-  }, [screenMode]);
-
   const switchMode = (nextMode: AuthScreenMode) => {
     setScreenMode(nextMode);
     setErrorBanner(null);
     setSuccessBanner(null);
     setDuplicateEmailPrompt(false);
-    setUnverifiedEmailPrompt(null);
-  };
-
-  const enterOtpScreen = (email: string, expiresIn = 300, cooldown = 60, infoMessage?: string) => {
-    setPendingEmail(email);
-    setOtpDigits(['', '', '', '', '', '']);
-    setOtpExpiresIn(expiresIn);
-    setResendCooldown(cooldown);
-    setErrorBanner(null);
-    setDuplicateEmailPrompt(false);
-    setUnverifiedEmailPrompt(null);
-    setSuccessBanner(
-      infoMessage || `A 6-digit verification code has been sent to ${email}.`,
-    );
-    setScreenMode('otp');
   };
 
   const handleLoginSubmit = async (e: FormEvent) => {
@@ -142,7 +83,6 @@ export function AuthPage({
     setErrorBanner(null);
     setSuccessBanner(null);
     setDuplicateEmailPrompt(false);
-    setUnverifiedEmailPrompt(null);
 
     const trimmedEmail = loginEmail.trim().toLowerCase();
     if (!trimmedEmail || !loginPassword) {
@@ -159,43 +99,9 @@ export function AuthPage({
       setLoginPassword('');
       onSessionAuthenticated(result.user);
     } catch (err) {
-      if (err instanceof ApiRequestError && err.code === 'EMAIL_NOT_VERIFIED') {
-        setErrorBanner(err.message);
-        setUnverifiedEmailPrompt(err.email || trimmedEmail);
-        setResendCooldown(err.retryAfterSeconds ?? 0);
-      } else {
-        setErrorBanner(formatErrorMessage(err, 'Invalid email or password.'));
-      }
+      setErrorBanner(formatErrorMessage(err, 'Invalid email or password.'));
     } finally {
       setLoggingIn(false);
-    }
-  };
-
-  const handleUnverifiedResend = async () => {
-    if (!unverifiedEmailPrompt) return;
-    setErrorBanner(null);
-    setResendingOtp(true);
-    try {
-      const res = await resendEmailOtp(unverifiedEmailPrompt);
-      enterOtpScreen(
-        res.email,
-        res.expiresInSeconds,
-        res.resendCooldownSeconds,
-        res.message,
-      );
-    } catch (err) {
-      if (err instanceof ApiRequestError && err.code === 'COOLDOWN_ACTIVE') {
-        enterOtpScreen(
-          unverifiedEmailPrompt,
-          300,
-          err.retryAfterSeconds ?? 60,
-          `Enter the 6-digit verification code previously sent to ${unverifiedEmailPrompt}, or wait for the resend timer.`,
-        );
-      } else {
-        setErrorBanner(formatErrorMessage(err, 'Unable to send verification code.'));
-      }
-    } finally {
-      setResendingOtp(false);
     }
   };
 
@@ -237,7 +143,7 @@ export function AuthPage({
 
     setSigningUp(true);
     try {
-      const res = await signupWithEmailOtp({
+      const res = await signupAccount({
         fullName: nameTrimmed,
         email: emailTrimmed,
         studentId: sidTrimmed,
@@ -245,9 +151,15 @@ export function AuthPage({
         password: signupPassword,
         confirmPassword: signupConfirmPassword,
       });
+      setSignupFullName('');
+      setSignupEmail('');
+      setSignupStudentId('');
       setSignupPassword('');
       setSignupConfirmPassword('');
-      enterOtpScreen(res.email, res.expiresInSeconds, res.resendCooldownSeconds, res.message);
+      setLoginEmail(res.user?.email || emailTrimmed);
+      setLoginPassword('');
+      setScreenMode('login');
+      setSuccessBanner('Account created successfully! Please sign in with your email and password.');
     } catch (err) {
       if (err instanceof ApiRequestError && err.code === 'EMAIL_EXISTS') {
         setErrorBanner('This email is already registered. Please log in.');
@@ -257,127 +169,6 @@ export function AuthPage({
       }
     } finally {
       setSigningUp(false);
-    }
-  };
-
-  const handleOtpDigitChange = (index: number, rawValue: string) => {
-    const cleaned = rawValue.replace(/\D/g, '');
-    if (!cleaned) {
-      setOtpDigits((prev) => {
-        const next = [...prev];
-        next[index] = '';
-        return next;
-      });
-      return;
-    }
-
-    if (cleaned.length > 1) {
-      const slice = cleaned.slice(0, 6).split('');
-      setOtpDigits((prev) => {
-        const next = [...prev];
-        for (let i = 0; i < 6; i++) {
-          if (slice[i] !== undefined) next[i] = slice[i];
-        }
-        return next;
-      });
-      const focusIdx = Math.min(5, cleaned.length - 1);
-      otpInputRefs.current[focusIdx]?.focus();
-      return;
-    }
-
-    setOtpDigits((prev) => {
-      const next = [...prev];
-      next[index] = cleaned;
-      return next;
-    });
-    if (index < 5) {
-      otpInputRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleOtpKeyDown = (index: number, e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace') {
-      if (otpDigits[index]) {
-        setOtpDigits((prev) => {
-          const next = [...prev];
-          next[index] = '';
-          return next;
-        });
-      } else if (index > 0) {
-        otpInputRefs.current[index - 1]?.focus();
-        setOtpDigits((prev) => {
-          const next = [...prev];
-          next[index - 1] = '';
-          return next;
-        });
-      }
-    } else if (e.key === 'ArrowLeft' && index > 0) {
-      otpInputRefs.current[index - 1]?.focus();
-    } else if (e.key === 'ArrowRight' && index < 5) {
-      otpInputRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleOtpPaste = (e: ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault();
-    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
-    if (!pasted) return;
-    const next = ['', '', '', '', '', ''];
-    for (let i = 0; i < pasted.length; i++) {
-      next[i] = pasted[i];
-    }
-    setOtpDigits(next);
-    const focusIdx = Math.min(5, pasted.length - 1);
-    otpInputRefs.current[focusIdx]?.focus();
-  };
-
-  const handleVerifyOtpSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setErrorBanner(null);
-    setSuccessBanner(null);
-
-    const code = otpDigits.join('');
-    if (code.length !== 6) {
-      setErrorBanner('Please enter all 6 digits of your verification code.');
-      return;
-    }
-
-    setVerifyingOtp(true);
-    try {
-      await verifyEmailOtp({ email: pendingEmail, otp: code });
-      setOtpDigits(['', '', '', '', '', '']);
-      setLoginEmail(pendingEmail);
-      setLoginPassword('');
-      setScreenMode('login');
-      setSuccessBanner(
-        'Email verified successfully! Please log in with your registered email and password.',
-      );
-    } catch (err) {
-      setErrorBanner(formatErrorMessage(err, 'Verification failed. Please check your OTP.'));
-    } finally {
-      setVerifyingOtp(false);
-    }
-  };
-
-  const handleResendOtp = async () => {
-    if (resendCooldown > 0 || resendingOtp || !pendingEmail) return;
-    setErrorBanner(null);
-    setSuccessBanner(null);
-    setResendingOtp(true);
-    try {
-      const res = await resendEmailOtp(pendingEmail);
-      setOtpDigits(['', '', '', '', '', '']);
-      setOtpExpiresIn(res.expiresInSeconds);
-      setResendCooldown(res.resendCooldownSeconds);
-      setSuccessBanner(res.message);
-      otpInputRefs.current[0]?.focus();
-    } catch (err) {
-      if (err instanceof ApiRequestError && err.retryAfterSeconds) {
-        setResendCooldown(err.retryAfterSeconds);
-      }
-      setErrorBanner(formatErrorMessage(err, 'Failed to resend verification code.'));
-    } finally {
-      setResendingOtp(false);
     }
   };
 
@@ -589,112 +380,6 @@ export function AuthPage({
                 </div>
               </form>
             )
-          ) : screenMode === 'otp' ? (
-            /* 6-Digit Email OTP Verification Screen */
-            <div className="space-y-5">
-              <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 mb-1">
-                    <Mail className="w-3.5 h-3.5" />
-                    Email Verification Required
-                  </div>
-                  <h1 className="font-display text-xl font-semibold text-slate-900">
-                    Enter Verification Code
-                  </h1>
-                  <p className="text-xs text-slate-600 mt-1 leading-relaxed break-words">
-                    We sent a 6-digit OTP to{' '}
-                    <span className="font-medium text-slate-900">{pendingEmail}</span>.
-                  </p>
-                </div>
-                <div className="flex items-center gap-1 text-xs font-mono tabular-nums text-slate-600 bg-slate-100 px-2.5 py-1.5 rounded-lg shrink-0">
-                  <Clock className="w-3.5 h-3.5 text-slate-500" />
-                  <span className={otpExpiresIn <= 60 ? 'text-red-700 font-semibold' : ''}>
-                    {formatCountdown(otpExpiresIn)}
-                  </span>
-                </div>
-              </div>
-
-              {successBanner && (
-                <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-800 flex items-start gap-2 break-words overflow-hidden">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{successBanner}</span>
-                </div>
-              )}
-
-              {errorBanner && (
-                <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700 flex items-start gap-2 break-words overflow-hidden">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{errorBanner}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleVerifyOtpSubmit} className="space-y-5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-2.5 text-center">
-                    6-Digit Verification Code
-                  </label>
-                  <div className="grid grid-cols-6 gap-2 sm:gap-2.5">
-                    {otpDigits.map((digit, index) => (
-                      <input
-                        key={index}
-                        ref={(el) => {
-                          otpInputRefs.current[index] = el;
-                        }}
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete={index === 0 ? 'one-time-code' : 'off'}
-                        maxLength={6}
-                        value={digit}
-                        aria-label={`OTP digit ${index + 1}`}
-                        onChange={(e) => handleOtpDigitChange(index, e.target.value)}
-                        onKeyDown={(e) => handleOtpKeyDown(index, e)}
-                        onPaste={handleOtpPaste}
-                        disabled={verifyingOtp || otpExpiresIn === 0}
-                        className="h-12 w-full text-center font-mono text-lg font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 disabled:bg-slate-50 disabled:text-slate-400"
-                      />
-                    ))}
-                  </div>
-                  <p className="text-[11px] text-slate-500 text-center mt-2">
-                    {otpExpiresIn > 0
-                      ? 'Code expires in 5 minutes · Maximum 5 attempts'
-                      : 'Verification code expired. Request a new code below.'}
-                  </p>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={verifyingOtp || otpExpiresIn === 0 || otpDigits.join('').length !== 6}
-                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-55 transition-colors cursor-pointer"
-                >
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                  {verifyingOtp ? 'Verifying Code...' : 'Verify & Complete Registration'}
-                </button>
-              </form>
-
-              <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-3">
-                <button
-                  type="button"
-                  disabled={resendCooldown > 0 || resendingOtp}
-                  onClick={() => void handleResendOtp()}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-800 disabled:text-slate-400 cursor-pointer disabled:cursor-not-allowed"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${resendingOtp ? 'animate-spin' : ''}`} />
-                  {resendingOtp
-                    ? 'Sending...'
-                    : resendCooldown > 0
-                      ? `Resend OTP in ${resendCooldown}s`
-                      : 'Resend OTP'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => switchMode('login')}
-                  className="text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
-                >
-                  Back to Login
-                </button>
-              </div>
-            </div>
           ) : (
             /* Default Login & Signup View */
             <div>
@@ -749,17 +434,6 @@ export function AuthPage({
                       Go to Login page →
                     </button>
                   )}
-                  {unverifiedEmailPrompt && (
-                    <button
-                      type="button"
-                      disabled={resendingOtp}
-                      onClick={() => void handleUnverifiedResend()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-60 cursor-pointer"
-                    >
-                      <Mail className="w-3.5 h-3.5" />
-                      {resendingOtp ? 'Sending OTP...' : 'Resend OTP & Verify Email'}
-                    </button>
-                  )}
                 </div>
               )}
 
@@ -770,7 +444,7 @@ export function AuthPage({
                       Sign In to UCMS
                     </h1>
                     <p className="text-xs text-slate-600 mt-1">
-                      Enter your verified email address and password to access your dashboard.
+                      Enter your email address and password to access your dashboard.
                     </p>
                   </div>
 
@@ -854,19 +528,19 @@ export function AuthPage({
                       onClick={() => switchMode('signup')}
                       className="font-medium text-blue-700 hover:underline cursor-pointer"
                     >
-                      Register with Email OTP
+                      Create an account
                     </button>
                   </p>
                 </div>
               ) : (
-                /* Signup Form with Email OTP Verification */
+                /* Student Account Signup Form */
                 <div className="space-y-4">
                   <div>
                     <h1 className="font-display text-xl font-semibold text-slate-900">
                       Student Account Signup
                     </h1>
                     <p className="text-xs text-slate-600 mt-1">
-                      Register with your email address (Gmail, Yahoo, Outlook, or university email). A 6-digit OTP will be sent to verify your inbox.
+                      Create an account with your email address to submit and track complaints.
                     </p>
                   </div>
 
@@ -991,8 +665,8 @@ export function AuthPage({
                       disabled={signingUp}
                       className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors cursor-pointer"
                     >
-                      <Mail className="w-4 h-4 shrink-0" />
-                      {signingUp ? 'Sending Verification OTP...' : 'Sign Up & Send OTP'}
+                      <UserCheck className="w-4 h-4 shrink-0" />
+                      {signingUp ? 'Creating Account...' : 'Create Account'}
                     </button>
                   </form>
 

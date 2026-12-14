@@ -31,9 +31,6 @@ const DB_PATH = path.join(DATA_DIR, 'ucms.sqlite');
 const SECRET_PATH = path.join(DATA_DIR, '.ucms_secret');
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'mryousaf065@gmail.com';
-export const OTP_EXPIRY_MS = 5 * 60 * 1000;
-export const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
-export const OTP_MAX_ATTEMPTS = 5;
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 function loadOrCreateSecret(): string {
@@ -65,45 +62,15 @@ db.exec(`
     department TEXT NOT NULL,
     phone TEXT NOT NULL DEFAULT '',
     password_hash TEXT NOT NULL,
-    email_verified INTEGER NOT NULL DEFAULT 0,
+    email_verified INTEGER NOT NULL DEFAULT 1,
     role TEXT NOT NULL DEFAULT 'student',
     is_active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
 
-  CREATE TABLE IF NOT EXISTS pending_signups (
-    email TEXT PRIMARY KEY,
-    full_name TEXT NOT NULL,
-    student_id TEXT NOT NULL,
-    program TEXT NOT NULL DEFAULT '',
-    department TEXT NOT NULL,
-    phone TEXT NOT NULL DEFAULT '',
-    password_hash TEXT NOT NULL,
-    otp_hash TEXT NOT NULL,
-    expires_at INTEGER NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    max_attempts INTEGER NOT NULL DEFAULT 5,
-    last_sent_at INTEGER NOT NULL,
-    invalidated INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS email_otps (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    email TEXT NOT NULL,
-    otp_hash TEXT NOT NULL,
-    expires_at INTEGER NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    max_attempts INTEGER NOT NULL DEFAULT 5,
-    last_sent_at INTEGER NOT NULL,
-    invalidated INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL
-  );
-
-  CREATE INDEX IF NOT EXISTS idx_email_otps_email ON email_otps(email);
-  CREATE INDEX IF NOT EXISTS idx_email_otps_user ON email_otps(user_id);
+  DROP TABLE IF EXISTS pending_signups;
+  DROP TABLE IF EXISTS email_otps;
 
   CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
@@ -275,46 +242,6 @@ export interface DbUserRow {
   updated_at: string;
 }
 
-export interface DbOtpRow {
-  id: number;
-  user_id: number;
-  email: string;
-  otp_hash: string;
-  expires_at: number;
-  attempts: number;
-  max_attempts: number;
-  last_sent_at: number;
-  invalidated: number;
-  created_at: number;
-}
-
-export function hashOtp(email: string, otp: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const digest = crypto
-    .createHmac('sha256', SERVER_SECRET)
-    .update(`${salt}:${email.toLowerCase()}:${otp}`)
-    .digest('hex');
-  return `${salt}:${digest}`;
-}
-
-export function verifyOtpHash(email: string, otp: string, storedHash: string): boolean {
-  const parts = storedHash.split(':');
-  if (parts.length !== 2) return false;
-  const [salt, storedDigest] = parts;
-  const computedDigest = crypto
-    .createHmac('sha256', SERVER_SECRET)
-    .update(`${salt}:${email.toLowerCase()}:${otp}`)
-    .digest('hex');
-  const a = Buffer.from(computedDigest, 'hex');
-  const b = Buffer.from(storedDigest, 'hex');
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
-
-export function generateNumericOtp(): string {
-  return crypto.randomInt(100000, 1000000).toString();
-}
-
 export function signSessionToken(sessionId: string): string {
   const sig = crypto.createHmac('sha256', SERVER_SECRET).update(sessionId).digest('hex');
   return `${sessionId}.${sig}`;
@@ -368,7 +295,6 @@ export function sanitizeUserForClient(user: DbUserRow) {
     department: user.department,
     phone: user.phone,
     role: user.role,
-    emailVerified: Boolean(user.email_verified),
     createdAt: user.created_at,
     updatedAt: user.updated_at,
   };

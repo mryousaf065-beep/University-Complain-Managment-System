@@ -40,7 +40,6 @@ export interface UserProfile {
   department: string;
   phone: string;
   role: UserRole;
-  emailVerified?: boolean;
   createdAt?: TimestampValue;
   updatedAt?: TimestampValue;
 }

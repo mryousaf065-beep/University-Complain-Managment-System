@@ -5,7 +5,6 @@ export class ApiRequestError extends Error {
   status: number;
   code?: string;
   email?: string;
-  attemptsRemaining?: number;
   retryAfterSeconds?: number;
 
   constructor(
@@ -14,7 +13,6 @@ export class ApiRequestError extends Error {
     extra?: {
       code?: string;
       email?: string;
-      attemptsRemaining?: number;
       retryAfterSeconds?: number;
     },
   ) {
@@ -23,7 +21,6 @@ export class ApiRequestError extends Error {
     this.status = status;
     this.code = extra?.code;
     this.email = extra?.email;
-    this.attemptsRemaining = extra?.attemptsRemaining;
     this.retryAfterSeconds = extra?.retryAfterSeconds;
   }
 }
@@ -34,9 +31,7 @@ interface AuthErrorPayload {
   error?: string;
   code?: string;
   email?: string;
-  attemptsRemaining?: number;
   retryAfterSeconds?: number;
-  resendCooldownSeconds?: number;
 }
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
@@ -71,7 +66,7 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     const fallbackMessage =
       response.status === 404
         ? `Authentication endpoint not found (HTTP 404 at ${targetUrl}). Deploy the backend /api serverless functions or configure VITE_API_BASE_URL to your running backend server.`
-        : `Authentication service returned HTTP ${response.status}${response.statusText ? ` (${response.statusText})` : ''}. Check that the backend API is running and email environment variables are configured.`;
+        : `Authentication service returned HTTP ${response.status}${response.statusText ? ` (${response.statusText})` : ''}. Check that the backend API server is running.`;
 
     const serverMessage =
       (typeof data.detail === 'string' && data.detail.trim()) ||
@@ -82,8 +77,7 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     throw new ApiRequestError(serverMessage, response.status, {
       code: data.code,
       email: data.email,
-      attemptsRemaining: data.attemptsRemaining,
-      retryAfterSeconds: data.retryAfterSeconds ?? data.resendCooldownSeconds,
+      retryAfterSeconds: data.retryAfterSeconds,
     });
   }
   return data;
@@ -103,7 +97,7 @@ export async function fetchSessionMe(): Promise<{
   return (await response.json()) as { authenticated: boolean; user: UserProfile | null };
 }
 
-export async function signupWithEmailOtp(input: {
+export async function signupAccount(input: {
   fullName: string;
   email: string;
   studentId: string;
@@ -114,31 +108,9 @@ export async function signupWithEmailOtp(input: {
   confirmPassword: string;
 }): Promise<{
   message: string;
-  email: string;
-  expiresInSeconds: number;
-  resendCooldownSeconds: number;
+  user?: UserProfile;
 }> {
   return postJson('/api/auth/signup', input);
-}
-
-export async function verifyEmailOtp(input: {
-  email: string;
-  otp: string;
-}): Promise<{
-  message: string;
-  verified: boolean;
-  alreadyVerified?: boolean;
-}> {
-  return postJson('/api/auth/verify-otp', input);
-}
-
-export async function resendEmailOtp(email: string): Promise<{
-  message: string;
-  email: string;
-  expiresInSeconds: number;
-  resendCooldownSeconds: number;
-}> {
-  return postJson('/api/auth/resend-otp', { email });
 }
 
 export async function loginWithEmailPassword(input: {

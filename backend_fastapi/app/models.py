@@ -31,7 +31,6 @@ class User(Base):
     department: Mapped[str | None] = mapped_column(String(120), nullable=True)
     phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
     role: Mapped[str] = mapped_column(Enum("student", "admin"), nullable=False, default="student", index=True)
-    email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -44,28 +43,6 @@ class User(Base):
     notifications: Mapped[list["Notification"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
-    otps: Mapped[list["EmailOTP"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan"
-    )
-
-
-class EmailOTP(Base):
-    __tablename__ = "email_otps"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    email: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
-    otp_hash: Mapped[str] = mapped_column(String(160), nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
-    last_sent_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-    invalidated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
-
-    user: Mapped["User"] = relationship(back_populates="otps")
 
 
 class Department(Base):

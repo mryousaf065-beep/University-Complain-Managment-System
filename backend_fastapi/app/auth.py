@@ -1,6 +1,3 @@
-import hashlib
-import hmac
-import secrets
 from datetime import datetime, timedelta, timezone
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
@@ -21,38 +18,6 @@ def hash_password(plain_password: str) -> str:
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
-
-
-def _otp_secret() -> bytes:
-    secret = settings.OTP_HMAC_SECRET.strip() or settings.JWT_SECRET_KEY
-    return secret.encode("utf-8")
-
-
-def generate_numeric_otp() -> str:
-    return f"{secrets.randbelow(900000) + 100000}"
-
-
-def hash_otp(email: str, otp: str) -> str:
-    salt = secrets.token_hex(16)
-    digest = hmac.new(
-        _otp_secret(),
-        f"{salt}:{email.lower()}:{otp}".encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-    return f"{salt}:{digest}"
-
-
-def verify_otp_hash(email: str, otp: str, stored_hash: str) -> bool:
-    parts = stored_hash.split(":", 1)
-    if len(parts) != 2:
-        return False
-    salt, expected_digest = parts
-    computed = hmac.new(
-        _otp_secret(),
-        f"{salt}:{email.lower()}:{otp}".encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-    return hmac.compare_digest(computed, expected_digest)
 
 
 def create_access_token(user_id: int, role: str) -> str:
@@ -83,7 +48,7 @@ def get_current_user(
 
     user = (
         db.query(User)
-        .filter(User.id == user_id, User.is_active.is_(True), User.email_verified.is_(True))
+        .filter(User.id == user_id, User.is_active.is_(True))
         .first()
     )
     if user is None:
