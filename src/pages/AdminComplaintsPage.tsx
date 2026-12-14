@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { CheckCircle2, ExternalLink, FileText, Search } from 'lucide-react';
+import { IllustrationImage } from '../components/IllustrationImage';
 import { PriorityLabel, StatusLabel } from '../components/StatusBadge';
+import { KUST_ARTWORK } from '../lib/artwork';
 import { formatDateTime, formatErrorMessage } from '../lib/format';
 import { subscribeToComplaintUpdates, updateComplaintByAdmin } from '../lib/ucmsService';
 import {
@@ -20,6 +22,7 @@ interface AdminComplaintsPageProps {
   departments: DepartmentRecord[];
   adminProfile: UserProfile;
   initialComplaintId: string | null;
+  externalSearch?: string;
   onDataRefresh?: () => void;
 }
 
@@ -28,9 +31,10 @@ export function AdminComplaintsPage({
   departments,
   adminProfile,
   initialComplaintId,
+  externalSearch = '',
   onDataRefresh,
 }: AdminComplaintsPageProps) {
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(externalSearch);
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState<'All' | ComplaintStatus>('All');
   const [selectedId, setSelectedId] = useState<string | null>(initialComplaintId);
@@ -43,6 +47,10 @@ export function AdminComplaintsPage({
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [updates, setUpdates] = useState<ComplaintUpdateRecord[]>([]);
+
+  useEffect(() => {
+    setSearchQuery(externalSearch);
+  }, [externalSearch]);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -110,7 +118,7 @@ export function AdminComplaintsPage({
       });
       onDataRefresh?.();
       setSaveMessage(
-        `Complaint updated to "${targetStatus}" and live notification sent to student.`,
+        `Complaint updated to "${targetStatus}" and notification sent to student.`,
       );
     } catch (err) {
       setSaveError(formatErrorMessage(err, 'Failed to update complaint.'));
@@ -127,17 +135,17 @@ export function AdminComplaintsPage({
   return (
     <div className="space-y-6">
       {/* Search & Filters */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+      <div className="bg-white border border-[#EAE6F8] rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#F3EEFF] rounded-xl">
           {(['All', ...COMPLAINT_STATUSES] as const).map((status) => (
             <button
               key={status}
               type="button"
               onClick={() => setStatusFilter(status)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
                 statusFilter === status
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-[#6941C6] shadow-xs'
+                  : 'text-[#5C5873] hover:text-[#24213A]'
               }`}
             >
               {status}
@@ -149,7 +157,7 @@ export function AdminComplaintsPage({
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            className="px-3 py-2 text-xs font-medium bg-[#F8F7FC] border border-[#E5E1F2] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#9061F9]/25 focus:border-[#6941C6]"
           >
             <option value="All">All Categories</option>
             {COMPLAINT_CATEGORIES.map((cat) => (
@@ -160,13 +168,13 @@ export function AdminComplaintsPage({
           </select>
 
           <div className="relative sm:w-64">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#77748B] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search tracking ID or student..."
-              className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+              className="w-full pl-9 pr-3 py-2 text-xs bg-[#F8F7FC] border border-[#E5E1F2] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#9061F9]/25 focus:border-[#6941C6]"
             />
           </div>
         </div>
@@ -175,17 +183,29 @@ export function AdminComplaintsPage({
       {/* Master-Detail Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Complaint List */}
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 text-xs font-medium text-slate-500 flex items-center justify-between">
+        <div className="lg:col-span-5 bg-white border border-[#EAE6F8] rounded-2xl overflow-hidden shadow-xs">
+          <div className="px-5 py-3.5 border-b border-[#EAE6F8] bg-[#F8F7FC] text-xs font-semibold text-[#5C5873] flex items-center justify-between">
             <span>Matching Complaints</span>
-            <span className="font-mono tabular-nums">{filtered.length}</span>
+            <span className="font-mono tabular-nums px-2 py-0.5 rounded-md bg-[#F3EEFF] text-[#6941C6]">
+              {filtered.length}
+            </span>
           </div>
           {filtered.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500">
-              No complaints match your active filters.
+            <div className="p-8 text-center">
+              <div className="w-40 aspect-[4/3] mx-auto mb-3 rounded-xl overflow-hidden border border-[#EAE6F8] bg-[#F8F7FC]">
+                <IllustrationImage
+                  src={KUST_ARTWORK.emptyState}
+                  alt="No matching complaints illustration"
+                  fallbackTitle="No Matches"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <p className="text-xs font-medium text-[#77748B]">
+                No complaints match your active filters.
+              </p>
             </div>
           ) : (
-            <div className="divide-y divide-slate-200 max-h-[640px] overflow-y-auto">
+            <div className="divide-y divide-[#F0ECFA] max-h-[680px] overflow-y-auto">
               {filtered.map((c) => {
                 const isSelected = selected?.id === c.id;
                 return (
@@ -194,19 +214,19 @@ export function AdminComplaintsPage({
                     type="button"
                     onClick={() => setSelectedId(c.id)}
                     className={`w-full text-left p-4 transition-colors cursor-pointer ${
-                      isSelected ? 'bg-blue-50/60' : 'hover:bg-slate-50'
+                      isSelected ? 'bg-[#F3EEFF]/80' : 'hover:bg-[#F8F7FC]'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="font-mono text-xs font-semibold text-slate-900">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span className="font-mono text-xs font-bold text-[#6941C6]">
                         {c.trackingId}
                       </span>
                       <StatusLabel status={c.status} />
                     </div>
-                    <div className="text-sm font-medium text-slate-900 truncate mb-1">
+                    <div className="text-sm font-semibold text-[#24213A] truncate mb-1">
                       {c.title}
                     </div>
-                    <div className="flex items-center gap-2 text-xs text-slate-500 truncate">
+                    <div className="flex items-center gap-2 text-xs text-[#77748B] truncate">
                       <span>{c.studentName}</span>
                       <span aria-hidden="true">·</span>
                       <span>{c.category}</span>
@@ -219,17 +239,17 @@ export function AdminComplaintsPage({
         </div>
 
         {/* Complaint Inspector & Management Form */}
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6">
+        <div className="lg:col-span-7 bg-white border border-[#EAE6F8] rounded-2xl p-6 shadow-xs">
           {!selected ? (
-            <div className="p-10 text-center text-sm text-slate-500">
-              Select a complaint from the queue to view details and update status.
+            <div className="p-10 text-center text-sm text-[#77748B]">
+              Select a complaint from the queue to inspect details and update status.
             </div>
           ) : (
             <div className="space-y-6">
-              <div className="pb-4 border-b border-slate-200 flex flex-wrap items-start justify-between gap-3">
+              <div className="pb-4 border-b border-[#EAE6F8] flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
-                    <span className="font-mono font-semibold text-slate-900">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#77748B] mb-1.5">
+                    <span className="font-mono font-bold text-[#6941C6]">
                       {selected.trackingId}
                     </span>
                     <span aria-hidden="true">·</span>
@@ -237,10 +257,10 @@ export function AdminComplaintsPage({
                     <span aria-hidden="true">·</span>
                     <PriorityLabel priority={selected.priority} />
                   </div>
-                  <h2 className="font-display text-lg font-semibold text-slate-900">
+                  <h2 className="font-display text-xl font-bold text-[#24213A]">
                     {selected.title}
                   </h2>
-                  <p className="text-xs text-slate-500 mt-1">
+                  <p className="text-xs text-[#77748B] mt-1">
                     {selected.studentName} ({selected.studentIdNumber || selected.studentEmail}) · Submitted{' '}
                     <span className="font-mono tabular-nums">
                       {formatDateTime(selected.createdAt)}
@@ -251,8 +271,8 @@ export function AdminComplaintsPage({
               </div>
 
               <div>
-                <div className="text-xs font-medium text-slate-500 mb-1.5">Description</div>
-                <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">
+                <div className="text-xs font-semibold text-[#77748B] mb-1.5">Description</div>
+                <p className="text-sm text-[#24213A] leading-relaxed whitespace-pre-wrap">
                   {selected.description}
                 </p>
               </div>
@@ -263,18 +283,18 @@ export function AdminComplaintsPage({
                     href={selected.attachmentUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100/70"
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#6941C6] bg-[#F3EEFF] border border-[#E2D6FC] rounded-xl hover:bg-[#E7DCFF]"
                   >
-                    <FileText className="w-3.5 h-3.5" />
+                    <FileText className="w-4 h-4" />
                     <span>{selected.attachmentName || 'Attachment'}</span>
-                    <ExternalLink className="w-3 h-3" />
+                    <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 </div>
               )}
 
-              <form onSubmit={handleSave} className="pt-5 border-t border-slate-200 space-y-4">
+              <form onSubmit={handleSave} className="pt-5 border-t border-[#EAE6F8] space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="font-display text-sm font-semibold text-slate-900">
+                  <h3 className="font-display text-sm font-bold text-[#24213A]">
                     Update Status &amp; Routing
                   </h3>
                   <div className="flex flex-wrap items-center gap-2">
@@ -282,7 +302,7 @@ export function AdminComplaintsPage({
                       type="button"
                       disabled={saving}
                       onClick={() => void applyUpdate('Under Review')}
-                      className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md disabled:opacity-50 transition-colors cursor-pointer"
+                      className="px-3 py-1.5 text-xs font-semibold text-[#0F766E] bg-[#E6FAF7] hover:bg-[#CCF5EE] rounded-lg disabled:opacity-50 transition-colors cursor-pointer"
                     >
                       Move to Under Review
                     </button>
@@ -290,7 +310,7 @@ export function AdminComplaintsPage({
                       type="button"
                       disabled={saving}
                       onClick={() => void applyUpdate('Resolved')}
-                      className="px-3 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-md disabled:opacity-50 transition-colors cursor-pointer"
+                      className="px-3 py-1.5 text-xs font-semibold text-[#6941C6] bg-[#F3EEFF] hover:bg-[#E7DCFF] rounded-lg disabled:opacity-50 transition-colors cursor-pointer"
                     >
                       Mark Resolved
                     </button>
@@ -298,7 +318,7 @@ export function AdminComplaintsPage({
                       type="button"
                       disabled={saving}
                       onClick={() => void applyUpdate('Rejected')}
-                      className="px-3 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-md disabled:opacity-50 transition-colors cursor-pointer"
+                      className="px-3 py-1.5 text-xs font-semibold text-[#C53030] bg-[#FFF0EE] hover:bg-[#FFE0DC] rounded-lg disabled:opacity-50 transition-colors cursor-pointer"
                     >
                       Reject
                     </button>
@@ -306,27 +326,27 @@ export function AdminComplaintsPage({
                 </div>
 
                 {saveMessage && (
-                  <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-800 flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <div className="p-3.5 rounded-xl border border-[#21B8A6]/35 bg-[#E6FAF7] text-xs font-medium text-[#0F766E] flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-[#21B8A6]" />
                     {saveMessage}
                   </div>
                 )}
 
                 {saveError && (
-                  <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700 break-words overflow-hidden">
+                  <div className="p-3.5 rounded-xl border border-[#FF786B]/40 bg-[#FFF0EE] text-xs font-medium text-[#C53030] break-words">
                     {saveError}
                   </div>
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-semibold text-[#24213A] mb-1">
                       Status
                     </label>
                     <select
                       value={editStatus}
                       onChange={(e) => setEditStatus(e.target.value as ComplaintStatus)}
-                      className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                      className="w-full px-3 py-2 text-sm bg-[#F8F7FC] border border-[#E5E1F2] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#9061F9]/25 focus:border-[#6941C6]"
                     >
                       {COMPLAINT_STATUSES.map((s) => (
                         <option key={s} value={s}>
@@ -337,13 +357,13 @@ export function AdminComplaintsPage({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-semibold text-[#24213A] mb-1">
                       Priority
                     </label>
                     <select
                       value={editPriority}
                       onChange={(e) => setEditPriority(e.target.value as ComplaintPriority)}
-                      className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                      className="w-full px-3 py-2 text-sm bg-[#F8F7FC] border border-[#E5E1F2] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#9061F9]/25 focus:border-[#6941C6]"
                     >
                       {COMPLAINT_PRIORITIES.map((p) => (
                         <option key={p} value={p}>
@@ -354,13 +374,13 @@ export function AdminComplaintsPage({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-semibold text-[#24213A] mb-1">
                       Assign Department
                     </label>
                     <select
                       value={editDeptId}
                       onChange={(e) => setEditDeptId(e.target.value)}
-                      className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                      className="w-full px-3 py-2 text-sm bg-[#F8F7FC] border border-[#E5E1F2] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#9061F9]/25 focus:border-[#6941C6]"
                     >
                       <option value="">Unassigned</option>
                       {departments.map((d) => (
@@ -373,7 +393,7 @@ export function AdminComplaintsPage({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-[#24213A] mb-1">
                     Administrative Remarks
                   </label>
                   <textarea
@@ -382,7 +402,7 @@ export function AdminComplaintsPage({
                     value={editRemarks}
                     onChange={(e) => setEditRemarks(e.target.value)}
                     placeholder="Provide clear resolution details or next steps for the student..."
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    className="w-full px-3.5 py-2.5 text-sm bg-[#F8F7FC] border border-[#E5E1F2] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#9061F9]/25 focus:border-[#6941C6]"
                   />
                 </div>
 
@@ -390,7 +410,7 @@ export function AdminComplaintsPage({
                   <button
                     type="submit"
                     disabled={saving}
-                    className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors cursor-pointer"
+                    className="px-5 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-[#6941C6] to-[#9061F9] rounded-xl hover:brightness-105 disabled:opacity-60 shadow-sm transition-all cursor-pointer"
                   >
                     {saving ? 'Updating...' : 'Save & Notify Student'}
                   </button>
@@ -398,27 +418,27 @@ export function AdminComplaintsPage({
               </form>
 
               {/* Activity History */}
-              <div className="pt-5 border-t border-slate-200">
-                <h3 className="font-display text-xs font-semibold text-slate-500 mb-3">
+              <div className="pt-5 border-t border-[#EAE6F8]">
+                <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#77748B] mb-3">
                   Activity History
                 </h3>
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   {updates.map((u) => (
                     <div
                       key={u.id}
-                      className="flex items-start justify-between gap-4 text-xs pb-2.5 border-b border-slate-100 last:border-b-0"
+                      className="flex items-start justify-between gap-4 text-xs p-3 rounded-xl bg-[#F8F7FC] border border-[#EAE6F8]"
                     >
                       <div>
-                        <div className="flex items-center gap-2 mb-0.5">
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
                           <StatusLabel status={u.newStatus} />
-                          <span className="text-slate-500">by {u.actorName}</span>
+                          <span className="text-[#77748B]">by {u.actorName}</span>
                           {u.departmentName && (
-                            <span className="text-slate-500">· {u.departmentName}</span>
+                            <span className="text-[#6941C6] font-medium">· {u.departmentName}</span>
                           )}
                         </div>
-                        <p className="text-slate-700">{u.remarks}</p>
+                        <p className="text-[#24213A]">{u.remarks}</p>
                       </div>
-                      <span className="font-mono tabular-nums text-slate-400 whitespace-nowrap">
+                      <span className="font-mono tabular-nums text-[#77748B] whitespace-nowrap">
                         {formatDateTime(u.createdAt)}
                       </span>
                     </div>

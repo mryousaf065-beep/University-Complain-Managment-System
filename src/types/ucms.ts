@@ -103,11 +103,17 @@ export type AppView =
   | 'landing'
   | 'auth'
   | 'student-dashboard'
+  | 'student-complaints'
   | 'submit-complaint'
   | 'track-complaint'
+  | 'notifications'
+  | 'profile'
+  | 'settings'
   | 'admin-dashboard'
   | 'admin-complaints'
   | 'admin-students'
+  | 'admin-departments'
+  | 'admin-analytics'
   | 'api-docs';
 
 export const DEFAULT_DEPARTMENTS: Omit<DepartmentRecord, 'createdAt'>[] = [

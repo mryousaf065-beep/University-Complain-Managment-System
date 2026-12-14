@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { PortalLogo } from './components/PortalLogo';
 import { PortalSidebar } from './components/PortalSidebar';
 import { fetchSessionMe, logoutSession } from './lib/authApi';
 import { auth, db, handleFirestoreError, OperationType } from './lib/firebase';
@@ -14,11 +15,18 @@ import {
 } from './lib/ucmsService';
 import { AdminComplaintsPage } from './pages/AdminComplaintsPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import {
+  AdminAnalyticsPage,
+  AdminDepartmentsPage,
+} from './pages/AdminDepartmentsAnalyticsPage';
 import { AdminStudentsPage } from './pages/AdminStudentsPage';
 import { ApiDocsPage } from './pages/ApiDocsPage';
 import { AuthPage } from './pages/AuthPage';
 import { ComplaintTrackingPage } from './pages/ComplaintTrackingPage';
 import { LandingPage } from './pages/LandingPage';
+import { NotificationsPage } from './pages/NotificationsPage';
+import { ProfileSettingsPage } from './pages/ProfileSettingsPage';
+import { StudentComplaintsPage } from './pages/StudentComplaintsPage';
 import { StudentDashboardPage } from './pages/StudentDashboardPage';
 import { SubmitComplaintPage } from './pages/SubmitComplaintPage';
 import type {
@@ -46,6 +54,7 @@ function UCMSWorkspace() {
 
   const [activeTrackingId, setActiveTrackingId] = useState('');
   const [selectedAdminComplaintId, setSelectedAdminComplaintId] = useState<string | null>(null);
+  const [headerSearch, setHeaderSearch] = useState('');
 
   const authReady = cookieAuthChecked && firebaseAuthChecked;
   const activeProfile = sessionUser ?? (firebaseUser ? firebaseProfile : null);
@@ -243,6 +252,7 @@ function UCMSWorkspace() {
     setNotifications([]);
     setDepartments([]);
     setAllUsers([]);
+    setHeaderSearch('');
     setCurrentView('auth');
   };
 
@@ -258,7 +268,9 @@ function UCMSWorkspace() {
     if (
       (view === 'admin-dashboard' ||
         view === 'admin-complaints' ||
-        view === 'admin-students') &&
+        view === 'admin-students' ||
+        view === 'admin-departments' ||
+        view === 'admin-analytics') &&
       !activeIsAdmin
     ) {
       setCurrentView('student-dashboard');
@@ -279,8 +291,11 @@ function UCMSWorkspace() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#FAFAFA] flex items-center justify-center">
-        <div className="text-sm text-slate-500">Loading University Complaint System...</div>
+      <div className="min-h-screen bg-[#F8F7FC] flex flex-col items-center justify-center gap-4 p-6">
+        <PortalLogo size="lg" showSubtitle={true} />
+        <div className="text-xs font-medium text-[#77748B]">
+          Loading KUST Campus Care...
+        </div>
       </div>
     );
   }
@@ -312,7 +327,9 @@ function UCMSWorkspace() {
     );
   }
 
-  const unreadNotifications = notifications.filter((n) => !n.isRead).length;
+  const unreadNotifications = activeIsAdmin
+    ? complaints.filter((c) => c.status === 'Pending').length
+    : notifications.filter((n) => !n.isRead).length;
   const sessionRefreshProp = sessionUser ? () => void refreshSessionData() : undefined;
 
   return (
@@ -323,15 +340,28 @@ function UCMSWorkspace() {
       profile={activeProfile}
       isAdmin={activeIsAdmin}
       unreadNotifications={unreadNotifications}
+      headerSearch={headerSearch}
+      onHeaderSearchChange={setHeaderSearch}
     >
       {currentView === 'student-dashboard' && (
         <StudentDashboardPage
           complaints={complaints}
           notifications={notifications}
           loading={loadingData}
+          externalSearch={headerSearch}
           onNavigate={handleNavigate}
           onInspectComplaint={handleInspectComplaint}
           onDataRefresh={sessionRefreshProp}
+        />
+      )}
+
+      {currentView === 'student-complaints' && (
+        <StudentComplaintsPage
+          complaints={complaints}
+          loading={loadingData}
+          externalSearch={headerSearch}
+          onNavigate={handleNavigate}
+          onInspectComplaint={handleInspectComplaint}
         />
       )}
 
@@ -353,6 +383,27 @@ function UCMSWorkspace() {
         />
       )}
 
+      {currentView === 'notifications' && (
+        <NotificationsPage
+          isAdmin={activeIsAdmin}
+          notifications={notifications}
+          complaints={complaints}
+          onInspectComplaint={handleInspectComplaint}
+          onSelectComplaintForManage={handleSelectComplaintForManage}
+          onDataRefresh={sessionRefreshProp}
+        />
+      )}
+
+      {(currentView === 'profile' || currentView === 'settings') && (
+        <ProfileSettingsPage
+          mode={currentView}
+          profile={activeProfile}
+          isAdmin={activeIsAdmin}
+          canEditFirestoreProfile={Boolean(!sessionUser && firebaseUser)}
+          onProfileSaved={(updated) => setFirebaseProfile(updated)}
+        />
+      )}
+
       {currentView === 'admin-dashboard' && activeIsAdmin && (
         <AdminDashboardPage
           complaints={complaints}
@@ -360,6 +411,7 @@ function UCMSWorkspace() {
           adminProfile={activeProfile}
           studentsCount={allUsers.filter((u) => u.role === 'student').length}
           loading={loadingData}
+          externalSearch={headerSearch}
           onNavigate={handleNavigate}
           onSelectComplaintForManage={handleSelectComplaintForManage}
           onDataRefresh={sessionRefreshProp}
@@ -372,6 +424,7 @@ function UCMSWorkspace() {
           departments={departments}
           adminProfile={activeProfile}
           initialComplaintId={selectedAdminComplaintId}
+          externalSearch={headerSearch}
           onDataRefresh={sessionRefreshProp}
         />
       )}
@@ -383,6 +436,14 @@ function UCMSWorkspace() {
           currentAdminUid={activeUid}
           onDataRefresh={sessionRefreshProp}
         />
+      )}
+
+      {currentView === 'admin-departments' && activeIsAdmin && (
+        <AdminDepartmentsPage departments={departments} complaints={complaints} />
+      )}
+
+      {currentView === 'admin-analytics' && activeIsAdmin && (
+        <AdminAnalyticsPage complaints={complaints} />
       )}
 
       {currentView === 'api-docs' && (

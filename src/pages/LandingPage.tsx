@@ -1,5 +1,16 @@
-import { useState } from 'react';
-import { ArrowRight, Building2, ShieldCheck } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  Compass,
+  FileSearch,
+  Layers,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
+import { IllustrationImage } from '../components/IllustrationImage';
+import { PortalLogo } from '../components/PortalLogo';
+import { KUST_ARTWORK } from '../lib/artwork';
 import { COMPLAINT_CATEGORIES, type AppView } from '../types/ucms';
 
 interface LandingPageProps {
@@ -10,30 +21,71 @@ interface LandingPageProps {
 
 const WORKFLOW_STEPS = [
   {
-    num: '01.',
-    title: 'Register and Submit Grievance',
-    body: 'Students sign in with university credentials, choose one of nine official categories, attach supporting documents, and log full details in under two minutes.',
+    num: '01',
+    accent: 'from-[#6941C6] to-[#9061F9]',
+    bg: 'bg-[#F3EEFF]',
+    text: 'text-[#6941C6]',
+    title: 'Submit Your Campus Grievance',
+    body: 'Students sign in, select from nine official university categories, attach supporting documents, and log details in under two minutes.',
   },
   {
-    num: '02.',
-    title: 'Unique Tracking ID Issued',
-    body: 'Every submission receives a tamper-resistant tracking identifier (e.g. UCMS-2026-A4F9C2) and enters an auditable timeline immediately.',
+    num: '02',
+    accent: 'from-[#21B8A6] to-[#5CE1D1]',
+    bg: 'bg-[#E6FAF7]',
+    text: 'text-[#0F766E]',
+    title: 'Instant Tracking Identifier',
+    body: 'Every submission receives a unique tracking ID (such as UCMS-2026-A4F9C2) and enters a transparent, timestamped audit log.',
   },
   {
-    num: '03.',
-    title: 'Department Routing & Review',
-    body: 'Administrators assign complaints to the responsible university department, update status, and record official remarks.',
+    num: '03',
+    accent: 'from-[#FF786B] to-[#FF9E94]',
+    bg: 'bg-[#FFF0EE]',
+    text: 'text-[#C53030]',
+    title: 'Smart Department Routing',
+    body: 'Administrators review priority levels, assign cases to the responsible university office, and document official administrative remarks.',
   },
   {
-    num: '04.',
+    num: '04',
+    accent: 'from-[#FFBD59] to-[#FFD58A]',
+    bg: 'bg-[#FFF6E5]',
+    text: 'text-[#9A5B00]',
     title: 'Real-Time Status Synchronization',
-    body: 'Student dashboards and notification feeds update instantaneously as soon as an administrator changes status or adds remarks.',
+    body: 'Student dashboards and live notification feeds update immediately whenever a case moves to Under Review, Resolved, or Closed.',
+  },
+];
+
+const CAPABILITIES = [
+  {
+    label: 'Official Categories',
+    value: '9',
+    detail: 'Academic, Hostel, IT, Finance & more',
+    icon: Layers,
+    cardClass: 'from-[#6941C6] to-[#9061F9]',
+  },
+  {
+    label: 'Tracking & Timeline',
+    value: 'Live',
+    detail: 'Real-time audit history on every case',
+    icon: FileSearch,
+    cardClass: 'from-[#21B8A6] to-[#179E8E]',
+  },
+  {
+    label: 'Resolution Stages',
+    value: '4',
+    detail: 'Pending, Review, Resolved & Closed',
+    icon: Clock,
+    cardClass: 'from-[#FF786B] to-[#F15A59]',
+  },
+  {
+    label: 'Role Protection',
+    value: 'RBAC',
+    detail: 'Dedicated Student & Admin workspaces',
+    icon: ShieldCheck,
+    cardClass: 'from-[#9061F9] to-[#6941C6]',
   },
 ];
 
 export function LandingPage({ onNavigate, isSignedIn, isAdmin }: LandingPageProps) {
-  const [imgError, setImgError] = useState(false);
-
   const handlePrimaryPortal = () => {
     if (!isSignedIn) {
       onNavigate('auth');
@@ -45,40 +97,37 @@ export function LandingPage({ onNavigate, isSignedIn, isAdmin }: LandingPageProp
   };
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-[#F8F7FC] text-[#24213A] flex flex-col">
       {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200">
-        <div className="max-w-6xl mx-auto px-6 py-3.5 flex items-center justify-between gap-8">
-          <a
-            href="#top"
-            className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
-          >
-            UCMS
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-[#EAE6F8]">
+        <div className="max-w-7xl mx-auto px-6 py-3.5 flex items-center justify-between gap-8">
+          <a href="#top" className="shrink-0">
+            <PortalLogo size="md" showSubtitle={false} />
           </a>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#5C5873]">
             <a
               href="#overview"
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[#6941C6] transition-colors whitespace-nowrap shrink-0"
             >
               Overview
             </a>
             <a
               href="#workflow"
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[#6941C6] transition-colors whitespace-nowrap shrink-0"
             >
               Workflow
             </a>
             <a
               href="#categories"
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[#6941C6] transition-colors whitespace-nowrap shrink-0"
             >
-              Categories
+              Departments
             </a>
             <button
               type="button"
               onClick={() => onNavigate('api-docs')}
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="hover:text-[#6941C6] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               API Docs
             </button>
@@ -88,7 +137,7 @@ export function LandingPage({ onNavigate, isSignedIn, isAdmin }: LandingPageProp
             <button
               type="button"
               onClick={handlePrimaryPortal}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-4 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-[#6941C6] to-[#9061F9] rounded-xl hover:brightness-105 shadow-sm shadow-[#6941C6]/25 transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               {isSignedIn ? 'Open Portal' : 'Sign In'}
             </button>
@@ -97,104 +146,144 @@ export function LandingPage({ onNavigate, isSignedIn, isAdmin }: LandingPageProp
       </header>
 
       <main id="top" className="flex-1">
-        {/* Hero Split Section */}
-        <section id="overview" className="max-w-6xl mx-auto px-6 pt-12 pb-10 lg:pt-16 lg:pb-12">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
-            <div className="lg:col-span-6 flex flex-col justify-center">
-              <p className="text-xs font-medium text-blue-700 tracking-wide mb-3">
-                University Complaint Management System
-              </p>
-              <h1
-                className="font-display font-semibold tracking-tight text-slate-900 leading-[1.1] mb-5"
-                style={{ fontSize: 'clamp(2.25rem, 4vw, 3.5rem)', textWrap: 'balance' }}
-              >
-                Transparent campus grievance resolution in real time.
-              </h1>
-              <p className="text-base text-slate-600 leading-relaxed max-w-xl mb-8">
-                A unified portal for students to file, track, and verify university complaints, and for administrators to route cases across academic and operational departments with live audit logs.
-              </p>
-              <div className="flex flex-wrap items-center gap-4">
-                <button
-                  type="button"
-                  onClick={handlePrimaryPortal}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  {isSignedIn ? 'Go to Dashboard' : 'Register or Sign In'}
-                  <ArrowRight className="w-4 h-4 shrink-0" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('api-docs')}
-                  className="px-4 py-2.5 text-sm font-medium text-slate-700 hover:text-slate-900 border border-slate-200 bg-white rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  Architecture &amp; API
-                </button>
-              </div>
-            </div>
+        {/* Hero Section */}
+        <section id="overview" className="relative overflow-hidden">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 -right-24 w-[420px] h-[420px] rounded-full bg-[#9061F9]/15 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-28 -left-24 w-[340px] h-[340px] rounded-full bg-[#21B8A6]/12 blur-3xl"
+          />
 
-            <div className="lg:col-span-6 min-h-[280px] lg:min-h-[380px]">
-              <div className="h-full w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
-                {!imgError ? (
-                  <img
-                    src="/src/assets/images/hero_university_campus_1796830372465.jpg"
-                    alt="Modern university administrative building and glass-walled library courtyard"
-                    referrerPolicy="no-referrer"
-                    onError={() => setImgError(true)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full min-h-[280px] flex flex-col items-center justify-center p-8 bg-gradient-to-br from-slate-100 to-slate-200 text-slate-600">
-                    <Building2 className="w-10 h-10 mb-3 text-slate-500" />
-                    <p className="font-display font-medium text-sm text-slate-700">
-                      University Administrative Portal
-                    </p>
+          <div className="max-w-7xl mx-auto px-6 pt-12 pb-12 lg:pt-16 lg:pb-14 relative">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+              <div className="lg:col-span-6 space-y-6">
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#F3EEFF] border border-[#E2D6FC] text-xs font-semibold text-[#6941C6]">
+                  <Sparkles className="w-3.5 h-3.5 text-[#9061F9]" />
+                  <span>KUST Campus Care · Smart University Complaint Portal</span>
+                </div>
+
+                <h1
+                  className="font-display font-extrabold tracking-tight text-[#24213A] leading-[1.08]"
+                  style={{ fontSize: 'clamp(2.25rem, 4.2vw, 3.6rem)', textWrap: 'balance' }}
+                >
+                  Your campus voice, routed and resolved{' '}
+                  <span className="bg-gradient-to-r from-[#6941C6] via-[#9061F9] to-[#21B8A6] bg-clip-text text-transparent">
+                    in real time.
+                  </span>
+                </h1>
+
+                <p className="text-base text-[#5C5873] leading-relaxed max-w-xl">
+                  A modern student care and administrative resolution platform built for KUST. Submit issues with evidence, track live progress by ID, and connect directly with university offices.
+                </p>
+
+                <div className="flex flex-wrap items-center gap-3.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={handlePrimaryPortal}
+                    className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-gradient-to-r from-[#6941C6] to-[#9061F9] rounded-xl hover:brightness-105 shadow-md shadow-[#6941C6]/25 transition-all whitespace-nowrap cursor-pointer"
+                  >
+                    {isSignedIn ? 'Go to Dashboard' : 'Get Started / Sign In'}
+                    <ArrowRight className="w-4 h-4 shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('api-docs')}
+                    className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-[#24213A] bg-white border border-[#E2DDF3] rounded-xl hover:border-[#9061F9] hover:bg-[#F3EEFF]/40 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Compass className="w-4 h-4 text-[#6941C6]" />
+                    Architecture &amp; API
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-5 pt-2 text-xs font-medium text-[#77748B]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-[#21B8A6]" />
+                    Instant Tracking IDs
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-[#6941C6]" />
+                    Department Routing
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-[#FF786B]" />
+                    Live Status Alerts
+                  </span>
+                </div>
+              </div>
+
+              <div className="lg:col-span-6">
+                <div className="relative rounded-3xl p-2 bg-gradient-to-br from-[#6941C6]/20 via-[#9061F9]/15 to-[#21B8A6]/20 shadow-xl shadow-[#6941C6]/10">
+                  <div className="rounded-2xl overflow-hidden bg-white border border-white/80 aspect-[16/10]">
+                    <IllustrationImage
+                      src={KUST_ARTWORK.campusHero}
+                      alt="KUST Campus Care university campus courtyard illustration"
+                      fallbackTitle="KUST Campus Care Portal"
+                      className="w-full h-full object-cover"
+                    />
                   </div>
-                )}
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* 4-Column Full-Width Capability Strip */}
-          <div className="mt-12 grid grid-cols-2 lg:grid-cols-4 border border-slate-200 bg-white rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
-            <div className="p-5">
-              <div className="font-mono tabular-nums text-2xl font-semibold text-slate-900">9</div>
-              <div className="text-xs text-slate-500 mt-1">Official Complaint Categories</div>
-            </div>
-            <div className="p-5">
-              <div className="font-mono tabular-nums text-2xl font-semibold text-slate-900">Live</div>
-              <div className="text-xs text-slate-500 mt-1">Real-Time Status Synchronization</div>
-            </div>
-            <div className="p-5">
-              <div className="font-mono tabular-nums text-2xl font-semibold text-slate-900">4</div>
-              <div className="text-xs text-slate-500 mt-1">Audited Lifecycle Stages</div>
-            </div>
-            <div className="p-5">
-              <div className="font-mono tabular-nums text-2xl font-semibold text-slate-900">RBAC</div>
-              <div className="text-xs text-slate-500 mt-1">Student &amp; Admin Isolation</div>
+            {/* 4-Card Gradient Capabilities Strip */}
+            <div className="mt-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {CAPABILITIES.map((cap) => {
+                const Icon = cap.icon;
+                return (
+                  <div
+                    key={cap.label}
+                    className={`rounded-2xl p-5 text-white bg-gradient-to-br ${cap.cardClass} shadow-md shadow-[#6941C6]/12 transition-transform hover:-translate-y-0.5`}
+                  >
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="text-xs font-medium text-white/85">{cap.label}</span>
+                      <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center">
+                        <Icon className="w-4 h-4 text-white" />
+                      </div>
+                    </div>
+                    <div className="font-display font-bold text-2xl tabular-nums">{cap.value}</div>
+                    <div className="text-xs text-white/80 mt-1">{cap.detail}</div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </section>
 
         {/* Workflow Section */}
-        <section id="workflow" className="border-t border-slate-200 bg-white">
-          <div className="max-w-6xl mx-auto px-6 py-14">
+        <section id="workflow" className="border-t border-[#EAE6F8] bg-white">
+          <div className="max-w-7xl mx-auto px-6 py-16">
             <div className="max-w-2xl mb-10">
-              <h2 className="font-display text-2xl font-semibold tracking-tight text-slate-900 mb-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#6941C6] mb-2">
+                How It Works
+              </div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#24213A] mb-2">
                 Structured accountability from submission to closure
               </h2>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                Every grievance moves through verifiable, timestamped transitions stored in the database with immutable activity logs.
+              <p className="text-sm text-[#77748B] leading-relaxed">
+                Every grievance moves through verifiable, timestamped transitions with clear ownership across university offices.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-8">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {WORKFLOW_STEPS.map((step) => (
-                <div key={step.num} className="pt-4 border-t border-slate-200">
-                  <h3 className="font-display text-base font-semibold text-slate-900 mb-2">
-                    <span className="font-mono text-blue-700 mr-2">{step.num}</span>
-                    {step.title}
-                  </h3>
-                  <p className="text-sm text-slate-600 leading-relaxed">{step.body}</p>
+                <div
+                  key={step.num}
+                  className="p-6 rounded-2xl bg-[#F8F7FC] border border-[#EAE6F8] hover:border-[#9061F9]/50 transition-colors"
+                >
+                  <div className="flex items-center gap-3 mb-3">
+                    <span
+                      className={`inline-flex items-center justify-center w-9 h-9 rounded-xl font-mono text-xs font-bold ${step.bg} ${step.text}`}
+                    >
+                      {step.num}
+                    </span>
+                    <h3 className="font-display text-base font-bold text-[#24213A]">
+                      {step.title}
+                    </h3>
+                  </div>
+                  <p className="text-sm text-[#5C5873] leading-relaxed">{step.body}</p>
                 </div>
               ))}
             </div>
@@ -202,64 +291,88 @@ export function LandingPage({ onNavigate, isSignedIn, isAdmin }: LandingPageProp
         </section>
 
         {/* Official Categories */}
-        <section id="categories" className="border-t border-slate-200 bg-[#FAFAFA]">
-          <div className="max-w-6xl mx-auto px-6 py-14">
+        <section id="categories" className="border-t border-[#EAE6F8] bg-[#F8F7FC]">
+          <div className="max-w-7xl mx-auto px-6 py-16">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
               <div>
-                <h2 className="font-display text-2xl font-semibold tracking-tight text-slate-900 mb-2">
-                  Supported University Departments &amp; Categories
+                <div className="text-xs font-semibold uppercase tracking-wider text-[#21B8A6] mb-2">
+                  University Coverage
+                </div>
+                <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#24213A] mb-2">
+                  Supported Campus Categories &amp; Offices
                 </h2>
-                <p className="text-sm text-slate-600">
-                  Complaints are categorized at intake for fast triage and department assignment.
+                <p className="text-sm text-[#77748B]">
+                  Complaints are categorized at intake for fast triage and accurate department routing.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handlePrimaryPortal}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-700 hover:text-blue-800 whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F3EEFF] text-sm font-semibold text-[#6941C6] hover:bg-[#E7DCFF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Submit a complaint
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 border border-slate-200 bg-white rounded-xl overflow-hidden divide-y sm:divide-y-0 sm:gap-px sm:bg-slate-200">
-              {COMPLAINT_CATEGORIES.map((category, index) => (
-                <div key={category} className="bg-white p-5 flex items-start justify-between gap-3">
-                  <div>
-                    <div className="text-xs font-mono tabular-nums text-slate-400 mb-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {COMPLAINT_CATEGORIES.map((category, index) => {
+                const badgeColors = [
+                  'bg-[#F3EEFF] text-[#6941C6]',
+                  'bg-[#E6FAF7] text-[#0F766E]',
+                  'bg-[#FFF0EE] text-[#C53030]',
+                  'bg-[#FFF6E5] text-[#9A5B00]',
+                ];
+                return (
+                  <div
+                    key={category}
+                    className="bg-white p-5 rounded-2xl border border-[#EAE6F8] hover:border-[#9061F9]/50 hover:shadow-sm transition-all flex items-center gap-4"
+                  >
+                    <div
+                      className={`w-10 h-10 rounded-xl font-mono tabular-nums text-xs font-bold flex items-center justify-center shrink-0 ${
+                        badgeColors[index % badgeColors.length]
+                      }`}
+                    >
                       {String(index + 1).padStart(2, '0')}
                     </div>
-                    <div className="text-sm font-medium text-slate-900">{category}</div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-[#24213A] truncate">
+                        {category}
+                      </div>
+                      <div className="text-xs text-[#77748B] mt-0.5">
+                        Direct department triage
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </section>
       </main>
 
-      {/* Quiet Footer */}
-      <footer className="border-t border-slate-200 bg-white">
-        <div className="max-w-6xl mx-auto px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-slate-400" />
-            <span>University Complaint Management System · Role-Protected Portal</span>
+      {/* Quiet Branded Footer */}
+      <footer className="border-t border-[#EAE6F8] bg-white">
+        <div className="max-w-7xl mx-auto px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#77748B]">
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="w-4 h-4 text-[#6941C6]" />
+            <span className="font-medium text-[#24213A]">KUST Campus Care</span>
+            <span>· Smart University Complaint Portal</span>
           </div>
           <div className="flex items-center gap-6">
             <button
               type="button"
               onClick={() => onNavigate('auth')}
-              className="hover:text-slate-900 transition-colors cursor-pointer"
+              className="hover:text-[#6941C6] font-medium transition-colors cursor-pointer"
             >
               Student &amp; Admin Sign In
             </button>
             <button
               type="button"
               onClick={() => onNavigate('api-docs')}
-              className="hover:text-slate-900 transition-colors cursor-pointer"
+              className="hover:text-[#6941C6] font-medium transition-colors cursor-pointer"
             >
-              API &amp; MySQL Guide
+              API &amp; Architecture
             </button>
           </div>
         </div>

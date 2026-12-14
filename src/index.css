@@ -4,11 +4,23 @@
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-kust-purple: #6941C6;
+  --color-kust-violet: #9061F9;
+  --color-kust-coral: #FF786B;
+  --color-kust-turquoise: #21B8A6;
+  --color-kust-yellow: #FFBD59;
+  --color-kust-lavender: #F3EEFF;
+  --color-kust-bg: #F8F7FC;
+  --color-kust-text: #24213A;
+  --color-kust-muted: #77748B;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
+    color: #24213A;
+    background-color: #F8F7FC;
     scroll-behavior: smooth;
   }
 
@@ -18,5 +30,26 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes kustFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.kust-enter {
+  animation: kustFadeUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kust-enter {
+    animation: none;
   }
 }
