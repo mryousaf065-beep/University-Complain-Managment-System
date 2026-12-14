@@ -9,6 +9,7 @@ import {
   FileText,
   Search,
   ShieldCheck,
+  Trash2,
   Users,
 } from 'lucide-react';
 import {
@@ -18,11 +19,13 @@ import {
   PriorityDistributionChart,
   StatusDonutChart,
 } from '../components/AnalyticsCharts';
+import { ComplaintDeleteModal } from '../components/ComplaintDeleteModal';
 import { PriorityLabel, StatusLabel } from '../components/StatusBadge';
 import { formatDateTime, formatErrorMessage, toMillis } from '../lib/format';
-import { updateComplaintByAdmin } from '../lib/ucmsService';
+import { deleteComplaintByAdmin, updateComplaintByAdmin } from '../lib/ucmsService';
 import {
   COMPLAINT_CATEGORIES,
+  COMPLAINT_PRIORITIES,
   COMPLAINT_STATUSES,
   type AppView,
   type ComplaintPriority,
@@ -38,6 +41,9 @@ interface AdminDashboardPageProps {
   adminProfile: UserProfile;
   studentsCount: number;
   loading: boolean;
+  isSessionAuth: boolean;
+  isSuperAdmin: boolean;
+  allowAdminComplaintDelete: boolean;
   externalSearch?: string;
   onNavigate: (view: AppView) => void;
   onSelectComplaintForManage: (complaintId: string) => void;
@@ -59,18 +65,27 @@ export function AdminDashboardPage({
   adminProfile,
   studentsCount,
   loading,
+  isSessionAuth,
+  isSuperAdmin,
+  allowAdminComplaintDelete,
   externalSearch = '',
   onNavigate,
   onSelectComplaintForManage,
   onDataRefresh,
 }: AdminDashboardPageProps) {
+  const canDeleteComplaint = isSuperAdmin || allowAdminComplaintDelete;
+  void isSessionAuth;
+
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ComplaintRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState(externalSearch);
   const [statusFilter, setStatusFilter] = useState<'All' | ComplaintStatus>('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
+  const [priorityFilter, setPriorityFilter] = useState<'All' | ComplaintPriority>('All');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'priority' | 'status'>('newest');
   const [page, setPage] = useState(1);
 
@@ -95,6 +110,7 @@ export function AdminDashboardPage({
     const list = complaints.filter((c) => {
       if (statusFilter !== 'All' && c.status !== statusFilter) return false;
       if (categoryFilter !== 'All' && c.category !== categoryFilter) return false;
+      if (priorityFilter !== 'All' && c.priority !== priorityFilter) return false;
       if (q) {
         return (
           c.trackingId.toLowerCase().includes(q) ||
@@ -114,7 +130,7 @@ export function AdminDashboardPage({
       return toMillis(b.createdAt) - toMillis(a.createdAt);
     });
     return list;
-  }, [complaints, searchQuery, statusFilter, categoryFilter, sortBy]);
+  }, [complaints, searchQuery, statusFilter, categoryFilter, priorityFilter, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filteredAndSorted.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -144,6 +160,31 @@ export function AdminDashboardPage({
       setActionError(formatErrorMessage(err, 'Unable to update complaint status.'));
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleDeleteConfirm = async ({ reason }: { reason?: string }) => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const res = await deleteComplaintByAdmin(deleteTarget.id, reason || '', {
+        complaint: deleteTarget,
+        actorProfile: adminProfile,
+        isSuperAdmin,
+      });
+      setDeleteTarget(null);
+      setActionNotice(
+        res.message ||
+          `Complaint ${deleteTarget.trackingId} ("${deleteTarget.title}") deleted and archived.`,
+      );
+      onDataRefresh?.();
+    } catch (err) {
+      setActionError(formatErrorMessage(err, 'Unable to delete complaint.'));
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -388,6 +429,22 @@ export function AdminDashboardPage({
             </select>
 
             <select
+              value={priorityFilter}
+              onChange={(e) => {
+                setPriorityFilter(e.target.value as 'All' | ComplaintPriority);
+                setPage(1);
+              }}
+              className="w-full xl:w-auto min-h-[40px] px-3 py-2 text-xs font-medium bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:border-[#0B4F32]"
+            >
+              <option value="All">All Priorities</option>
+              {COMPLAINT_PRIORITIES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+
+            <select
               value={sortBy}
               onChange={(e) =>
                 setSortBy(e.target.value as 'newest' | 'oldest' | 'priority' | 'status')
@@ -494,6 +551,17 @@ export function AdminDashboardPage({
                           Resolve
                         </button>
                       )}
+                      {canDeleteComplaint && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setDeleteTarget(c)}
+                          className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-xl shadow-xs disabled:opacity-50 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -575,6 +643,18 @@ export function AdminDashboardPage({
                                 Resolve
                               </button>
                             )}
+                            {canDeleteComplaint && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setDeleteTarget(c)}
+                                title={`Delete complaint ${c.trackingId}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg shadow-xs disabled:opacity-50 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                Delete
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -613,6 +693,14 @@ export function AdminDashboardPage({
           </>
         )}
       </section>
+
+      <ComplaintDeleteModal
+        complaint={deleteTarget}
+        mode="soft"
+        loading={deleting}
+        onConfirm={handleDeleteConfirm}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

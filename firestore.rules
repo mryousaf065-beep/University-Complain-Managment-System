@@ -38,8 +38,12 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.token.email == 'mryousaf065@gmail.com';
     }
 
+    function isSuperAdmin() {
+      return isBootstrappedAdmin();
+    }
+
     function isAdmin() {
-      return isBootstrappedAdmin() || (
+      return isSuperAdmin() || (
         isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -120,7 +124,9 @@ service cloud.firestore {
           'trackingId', 'studentUid', 'studentName', 'studentEmail', 'studentIdNumber',
           'category', 'title', 'description', 'priority', 'status',
           'assignedDepartmentId', 'assignedDepartmentName', 'adminRemarks',
-          'attachmentUrl', 'attachmentName', 'createdAt', 'updatedAt'
+          'attachmentUrl', 'attachmentName',
+          'isDeleted', 'deletedAt', 'deletedBy', 'deletedByName', 'deletedByRole', 'deleteReason',
+          'createdAt', 'updatedAt'
         ])
         && data.trackingId is string
         && data.trackingId.size() >= 10 && data.trackingId.size() <= 32
@@ -139,6 +145,12 @@ service cloud.firestore {
         && data.adminRemarks is string && data.adminRemarks.size() <= 2000
         && data.attachmentUrl is string && data.attachmentUrl.size() <= 500
         && data.attachmentName is string && data.attachmentName.size() <= 200
+        && (!('isDeleted' in data) || data.isDeleted is bool)
+        && (!('deletedAt' in data) || (data.deletedAt is string && data.deletedAt.size() <= 64))
+        && (!('deletedBy' in data) || (data.deletedBy is string && data.deletedBy.size() <= 128))
+        && (!('deletedByName' in data) || (data.deletedByName is string && data.deletedByName.size() <= 120))
+        && (!('deletedByRole' in data) || (data.deletedByRole is string && data.deletedByRole.size() <= 32))
+        && (!('deleteReason' in data) || (data.deleteReason is string && data.deleteReason.size() <= 300))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -183,6 +195,29 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'adminUid', 'adminName', 'adminEmail', 'actionType',
+          'targetType', 'targetId', 'targetLabel',
+          'previousValues', 'updatedValues', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'adminUid', 'adminName', 'adminEmail', 'actionType',
+          'targetType', 'targetId', 'targetLabel',
+          'previousValues', 'updatedValues', 'createdAt'
+        ])
+        && isValidId(data.adminUid)
+        && data.adminName is string && data.adminName.size() >= 2 && data.adminName.size() <= 120
+        && data.adminEmail is string && data.adminEmail.size() >= 3 && data.adminEmail.size() <= 160
+        && data.actionType is string && data.actionType.size() >= 2 && data.actionType.size() <= 64
+        && data.targetType in ['complaint', 'student', 'admin', 'department', 'system']
+        && isValidId(data.targetId)
+        && data.targetLabel is string && data.targetLabel.size() <= 200
+        && data.previousValues is string && data.previousValues.size() <= 4000
+        && data.updatedValues is string && data.updatedValues.size() <= 4000
+        && data.createdAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -192,7 +227,7 @@ service cloud.firestore {
       allow get: if isSignedIn();
     }
 
-    // Users collection (PII protected: owner or admin only)
+    // Users collection (PII protected: owner or admin only; role changes strictly Super Admin ONLY)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -211,7 +246,23 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          // Tier 1a: Super Admin one-click role assignment/revocation (cannot alter self or primary Super Admin)
+          (
+            isSuperAdmin()
+            && userId != request.auth.uid
+            && existing().email != 'mryousaf065@gmail.com'
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+          ) ||
+          // Tier 1b: Admin profile maintenance (cannot alter any user's role)
+          (
+            isAdmin()
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'studentId', 'program', 'department', 'phone', 'updatedAt'
+            ])
+          ) ||
+          // Tier 2: Owner self-service profile edit (cannot alter role or email)
           (
             isOwner(userId)
             && incoming().role == existing().role
@@ -224,16 +275,20 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Admin role grants
+    // Admin role grants — strictly managed by Super Admin ONLY (students and standard admins blocked)
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
       allow list: if isAdmin();
-      allow create, update: if isAdmin()
+      allow create, update: if isSuperAdmin()
         && isValidId(adminId)
+        && adminId != request.auth.uid
         && isValidAdminRole(incoming())
         && incoming().uid == adminId
+        && incoming().email != 'mryousaf065@gmail.com'
         && incoming().grantedAt == request.time;
-      allow delete: if isAdmin() && isValidId(adminId);
+      allow delete: if isSuperAdmin()
+        && isValidId(adminId)
+        && adminId != request.auth.uid;
     }
 
     // University departments catalog (no PII)
@@ -256,7 +311,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(deptId);
     }
 
-    // Complaints collection (strictly scoped to studentUid or Admin)
+    // Complaints collection (strictly scoped to studentUid or Admin; students can NEVER delete or update)
     match /complaints/{complaintId} {
       allow get: if isSignedIn()
         && isValidId(complaintId)
@@ -271,6 +326,7 @@ service cloud.firestore {
         && incoming().assignedDepartmentId == ''
         && incoming().assignedDepartmentName == ''
         && incoming().adminRemarks == ''
+        && (!('isDeleted' in incoming()) || incoming().isDeleted == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isAdmin()
@@ -280,11 +336,34 @@ service cloud.firestore {
         && incoming().trackingId == existing().trackingId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'status', 'assignedDepartmentId', 'assignedDepartmentName',
-          'adminRemarks', 'priority', 'updatedAt'
-        ]);
-      allow delete: if false;
+        && (
+          // Action 1: Admin or Super Admin status, routing & remarks update
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'assignedDepartmentId', 'assignedDepartmentName',
+            'adminRemarks', 'priority', 'updatedAt'
+          ]) ||
+          // Action 2: Admin or Super Admin soft-delete / archive any complaint regardless of status
+          (
+            incoming().isDeleted == true
+            && incoming().deletedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'isDeleted', 'deletedAt', 'deletedBy', 'deletedByName', 'deletedByRole', 'deleteReason', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Super Admin restore soft-deleted complaint
+          (
+            isSuperAdmin()
+            && incoming().isDeleted == false
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'isDeleted', 'deletedAt', 'deletedBy', 'deletedByName', 'deletedByRole', 'deleteReason', 'updatedAt'
+            ])
+          )
+        );
+      // Permanent delete strictly restricted to Super Admin on already soft-deleted complaints
+      allow delete: if isSuperAdmin()
+        && isValidId(complaintId)
+        && ('isDeleted' in existing())
+        && existing().isDeleted == true;
 
       // Immutable activity history subcollection (Master Gate checks parent complaint)
       match /updates/{updateId} {
@@ -316,7 +395,8 @@ service cloud.firestore {
               && incoming().newStatus == 'Pending'
             )
           );
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isSuperAdmin() && isValidId(complaintId) && isValidId(updateId);
       }
     }
 
@@ -343,7 +423,19 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
       allow delete: if isSignedIn()
         && isValidId(notificationId)
-        && existing().recipientUid == request.auth.uid;
+        && (existing().recipientUid == request.auth.uid || isSuperAdmin());
+    }
+
+    // Immutable Administrative Audit Logs (create by Admin/Super Admin, read strictly by Super Admin ONLY)
+    match /auditLogs/{logId} {
+      allow get: if isSuperAdmin() && isValidId(logId);
+      allow list: if isSuperAdmin();
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().adminUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
   }
 }

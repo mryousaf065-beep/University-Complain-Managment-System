@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PortalLogo } from './components/PortalLogo';
 import { PortalSidebar } from './components/PortalSidebar';
@@ -59,6 +59,7 @@ function UCMSWorkspace() {
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
+  const [allowAdminComplaintDelete, setAllowAdminComplaintDelete] = useState(true);
   const [loadingData, setLoadingData] = useState(false);
 
   const [activeTrackingId, setActiveTrackingId] = useState('');
@@ -142,21 +143,57 @@ function UCMSWorkspace() {
     return unsubscribe;
   }, []);
 
-  // 2a. Session Cookie Portal Data Loader & Refresh
+  // 2a. Session Cookie Portal Data Loader & Immediate Role Sync
   const refreshSessionData = useCallback(async () => {
     if (!sessionUser) return;
     try {
-      const data = await fetchSessionPortalData(isRoleAdmin(sessionUser.role));
+      const me = await fetchSessionMe();
+      if (!me.authenticated || !me.user) {
+        setSessionUser(null);
+        setCurrentView('auth');
+        return;
+      }
+      const latestUser = me.user;
+      const latestIsAdmin = isRoleAdmin(latestUser.role);
+      const latestIsSuperAdmin =
+        latestUser.role === 'super_admin' ||
+        latestUser.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL;
+
+      if (latestUser.role !== sessionUser.role || latestUser.fullName !== sessionUser.fullName) {
+        setSessionUser(latestUser);
+        setCurrentView((prev) => {
+          const isAdminView =
+            prev === 'admin-dashboard' ||
+            prev === 'admin-complaints' ||
+            prev === 'admin-students' ||
+            prev === 'admin-departments' ||
+            prev === 'admin-analytics' ||
+            prev === 'admin-audit-logs' ||
+            prev === 'admin-management';
+          if (!latestIsAdmin && isAdminView) return 'student-dashboard';
+          if (
+            !latestIsSuperAdmin &&
+            (prev === 'admin-management' || prev === 'admin-audit-logs')
+          ) {
+            return 'admin-dashboard';
+          }
+          if (latestIsAdmin && prev === 'student-dashboard') return 'admin-dashboard';
+          return prev;
+        });
+      }
+
+      const data = await fetchSessionPortalData(latestIsAdmin);
       setComplaints(data.complaints);
       setDepartments(data.departments);
       setNotifications(data.notifications);
       setAllUsers(data.users);
+      setAllowAdminComplaintDelete(data.allowAdminComplaintDelete);
     } catch (err) {
       console.error('Session data sync error:', err);
     } finally {
       setLoadingData(false);
     }
-  }, [sessionUser?.uid, sessionUser?.role]);
+  }, [sessionUser?.uid, sessionUser?.role, sessionUser?.fullName]);
 
   useEffect(() => {
     if (!authReady || !sessionUser) return;
@@ -167,6 +204,51 @@ function UCMSWorkspace() {
     }, 10000);
     return () => window.clearInterval(interval);
   }, [authReady, sessionUser?.uid, refreshSessionData]);
+
+  // 2a-ii. Real-Time Firebase Role Sync (immediately applies Make Admin / Remove Admin changes)
+  useEffect(() => {
+    if (!authReady || sessionUser || !firebaseUser) return;
+    const isBootstrapped =
+      firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL &&
+      firebaseUser.emailVerified;
+
+    const unsubAdminDoc = onSnapshot(
+      doc(db, 'admins', firebaseUser.uid),
+      (snap) => {
+        const nextIsAdmin = Boolean(isBootstrapped || snap.exists());
+        setFirebaseIsAdmin(nextIsAdmin);
+        setCurrentView((prev) => {
+          const isAdminView =
+            prev === 'admin-dashboard' ||
+            prev === 'admin-complaints' ||
+            prev === 'admin-students' ||
+            prev === 'admin-departments' ||
+            prev === 'admin-analytics' ||
+            prev === 'admin-audit-logs' ||
+            prev === 'admin-management';
+          if (!nextIsAdmin && isAdminView) return 'student-dashboard';
+          if (nextIsAdmin && prev === 'student-dashboard') return 'admin-dashboard';
+          return prev;
+        });
+      },
+      () => undefined,
+    );
+
+    const unsubUserDoc = onSnapshot(
+      doc(db, 'users', firebaseUser.uid),
+      (snap) => {
+        if (snap.exists()) {
+          setFirebaseProfile(snap.data() as UserProfile);
+        }
+      },
+      () => undefined,
+    );
+
+    return () => {
+      unsubAdminDoc();
+      unsubUserDoc();
+    };
+  }, [authReady, sessionUser, firebaseUser?.uid, firebaseUser?.email, firebaseUser?.emailVerified]);
 
   // 2b. Real-Time Firestore Listeners for Firebase-authenticated users
   useEffect(() => {
@@ -186,6 +268,7 @@ function UCMSWorkspace() {
             id: d.id,
             ...(d.data() as Omit<ComplaintRecord, 'id'>),
           }))
+          .filter((c) => !c.isDeleted && !c.deletedAt)
           .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
         setComplaints(rows);
         setLoadingData(false);
@@ -272,6 +355,7 @@ function UCMSWorkspace() {
     setNotifications([]);
     setDepartments([]);
     setAllUsers([]);
+    setAllowAdminComplaintDelete(true);
     setActiveTrackingId('');
     setHeaderSearch('');
     setCurrentView('auth');
@@ -299,7 +383,7 @@ function UCMSWorkspace() {
       setCurrentView('student-dashboard');
       return;
     }
-    if (view === 'admin-management' && !activeIsSuperAdmin) {
+    if ((view === 'admin-management' || view === 'admin-audit-logs') && !activeIsSuperAdmin) {
       setCurrentView('admin-dashboard');
       return;
     }
@@ -464,6 +548,7 @@ function UCMSWorkspace() {
             }
           }}
           onNavigate={handleNavigate}
+          onDataRefresh={sessionRefreshProp}
         />
       )}
 
@@ -482,6 +567,9 @@ function UCMSWorkspace() {
             ).length
           }
           loading={loadingData}
+          isSessionAuth={Boolean(sessionUser)}
+          isSuperAdmin={activeIsSuperAdmin}
+          allowAdminComplaintDelete={allowAdminComplaintDelete}
           externalSearch={headerSearch}
           onNavigate={handleNavigate}
           onSelectComplaintForManage={handleSelectComplaintForManage}
@@ -496,6 +584,10 @@ function UCMSWorkspace() {
           adminProfile={activeProfile}
           initialComplaintId={selectedAdminComplaintId}
           isSessionAuth={Boolean(sessionUser)}
+          isSuperAdmin={activeIsSuperAdmin}
+          allowAdminComplaintDelete={allowAdminComplaintDelete}
+          onAdminDeletePermissionChanged={setAllowAdminComplaintDelete}
+          onNavigate={handleNavigate}
           externalSearch={headerSearch}
           onDataRefresh={sessionRefreshProp}
         />
@@ -506,6 +598,9 @@ function UCMSWorkspace() {
           users={allUsers}
           complaints={complaints}
           isSessionAuth={Boolean(sessionUser)}
+          isSuperAdmin={activeIsSuperAdmin}
+          currentAdminUid={activeUid}
+          adminProfile={activeProfile}
           onDataRefresh={sessionRefreshProp}
         />
       )}
@@ -523,11 +618,20 @@ function UCMSWorkspace() {
         <AdminAnalyticsPage complaints={complaints} />
       )}
 
-      {currentView === 'admin-audit-logs' && activeIsAdmin && <AdminAuditLogsPage />}
+      {currentView === 'admin-audit-logs' && activeIsSuperAdmin && (
+        <AdminAuditLogsPage
+          adminProfile={activeProfile}
+          isSuperAdmin={activeIsSuperAdmin}
+          onDataRefresh={sessionRefreshProp}
+        />
+      )}
 
       {currentView === 'admin-management' && activeIsSuperAdmin && (
         <AdminManagementPage
+          allUsers={allUsers}
           currentAdminUid={activeUid}
+          adminProfile={activeProfile}
+          onNavigate={handleNavigate}
           onDataRefresh={sessionRefreshProp}
         />
       )}

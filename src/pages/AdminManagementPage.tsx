@@ -1,81 +1,89 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowRight,
   CheckCircle2,
-  PencilLine,
-  Plus,
-  Power,
+  GraduationCap,
+  Search,
   Shield,
   ShieldCheck,
-  Trash2,
+  ShieldOff,
+  ShieldPlus,
   UserCheck,
-  UserX,
+  Users,
   X,
 } from 'lucide-react';
-import { ConfirmDialog } from '../components/ConfirmDialog';
 import { UserAvatar } from '../components/UserAvatar';
 import { formatErrorMessage, formatShortDate } from '../lib/format';
-import {
-  createAdminAccount,
-  deleteAdminAccount,
-  fetchAdminsList,
-  setAdminStatus,
-  updateAdminAccount,
-} from '../lib/ucmsService';
+import { fetchAdminsList, setStudentAdminRole } from '../lib/ucmsService';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
+  type AppView,
   type UserProfile,
   type UserRole,
 } from '../types/ucms';
 
 interface AdminManagementPageProps {
+  allUsers: UserProfile[];
   currentAdminUid: string;
+  adminProfile: UserProfile;
+  onNavigate: (view: AppView) => void;
   onDataRefresh?: () => void;
 }
 
+function isAccountActive(u: UserProfile): boolean {
+  if (u.accountStatus === 'removed' || Boolean(u.deletedAt) || Boolean(u.removedAt)) {
+    return false;
+  }
+  if (u.accountStatus === 'suspended' || u.isActive === false) {
+    return false;
+  }
+  return true;
+}
+
+function RoleBadge({ role }: { role: UserRole }) {
+  if (role === 'super_admin') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-xs font-semibold text-[#B45309] whitespace-nowrap">
+        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+        Super Admin
+      </span>
+    );
+  }
+  if (role === 'admin') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-xs font-semibold text-[#0B4F32] whitespace-nowrap">
+        <Shield className="w-3.5 h-3.5 shrink-0" />
+        Admin
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-semibold text-[#334155] whitespace-nowrap">
+      <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+      Student
+    </span>
+  );
+}
+
 export function AdminManagementPage({
+  allUsers,
   currentAdminUid,
+  adminProfile,
+  onNavigate,
   onDataRefresh,
 }: AdminManagementPageProps) {
-  const [admins, setAdmins] = useState<UserProfile[]>([]);
+  const [fetchedAdmins, setFetchedAdmins] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  // Create Admin Modal
-  const [showCreate, setShowCreate] = useState(false);
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [staffId, setStaffId] = useState('');
-  const [department, setDepartment] = useState('Central Administration');
-  const [program, setProgram] = useState('University Administration');
-  const [phone, setPhone] = useState('');
-  const [role, setRole] = useState<'admin' | 'super_admin'>('admin');
-  const [password, setPassword] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
-
-  // Edit Admin Modal
-  const [editTarget, setEditTarget] = useState<UserProfile | null>(null);
-  const [editFullName, setEditFullName] = useState('');
-  const [editDepartment, setEditDepartment] = useState('');
-  const [editProgram, setEditProgram] = useState('');
-  const [editPhone, setEditPhone] = useState('');
-  const [editRole, setEditRole] = useState<UserRole>('admin');
-  const [savingEdit, setSavingEdit] = useState(false);
-  const [editError, setEditError] = useState<string | null>(null);
-
-  // Confirm Dialog for status toggle or deletion
-  const [confirmState, setConfirmState] = useState<{
-    type: 'toggle-status' | 'delete';
-    admin: UserProfile;
-  } | null>(null);
-  const [confirmLoading, setConfirmLoading] = useState(false);
+  const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [studentSearch, setStudentSearch] = useState('');
 
   const loadAdmins = useCallback(async () => {
     setLoading(true);
     try {
       const list = await fetchAdminsList();
-      setAdmins(list);
+      setFetchedAdmins(list);
     } catch (err) {
       setError(formatErrorMessage(err, 'Unable to load administrators list.'));
     } finally {
@@ -87,142 +95,217 @@ export function AdminManagementPage({
     void loadAdmins();
   }, [loadAdmins]);
 
-  const handleCreateSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setCreateError(null);
-    setNotice(null);
-    setCreating(true);
-    try {
-      await createAdminAccount({
-        fullName: fullName.trim(),
-        email: email.trim().toLowerCase(),
-        staffId: staffId.trim(),
-        department: department.trim(),
-        program: program.trim(),
-        phone: phone.trim(),
-        role,
-        password,
-      });
-      setShowCreate(false);
-      setFullName('');
-      setEmail('');
-      setStaffId('');
-      setPhone('');
-      setPassword('');
-      setRole('admin');
-      setNotice('New administrator account created and logged in Audit Logs.');
-      await loadAdmins();
-      onDataRefresh?.();
-    } catch (err) {
-      setCreateError(formatErrorMessage(err, 'Unable to create administrator account.'));
-    } finally {
-      setCreating(false);
+  const admins = useMemo(() => {
+    const map = new Map<string, UserProfile>();
+    for (const u of fetchedAdmins) {
+      if (isAccountActive(u) && (u.role === 'admin' || u.role === 'super_admin')) {
+        map.set(u.uid, u);
+      }
     }
-  };
-
-  const openEdit = (adm: UserProfile) => {
-    setEditTarget(adm);
-    setEditFullName(adm.fullName);
-    setEditDepartment(adm.department);
-    setEditProgram(adm.program);
-    setEditPhone(adm.phone || '');
-    setEditRole(adm.role);
-    setEditError(null);
-  };
-
-  const handleEditSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!editTarget) return;
-    setEditError(null);
-    setNotice(null);
-    setSavingEdit(true);
-    try {
-      await updateAdminAccount(editTarget.uid, {
-        fullName: editFullName.trim(),
-        department: editDepartment.trim(),
-        program: editProgram.trim(),
-        phone: editPhone.trim(),
-        role: editRole,
-      });
-      setEditTarget(null);
-      setNotice(`Administrator profile updated for ${editFullName.trim()}.`);
-      await loadAdmins();
-      onDataRefresh?.();
-    } catch (err) {
-      setEditError(formatErrorMessage(err, 'Unable to update administrator account.'));
-    } finally {
-      setSavingEdit(false);
+    for (const u of allUsers) {
+      if (isAccountActive(u) && (u.role === 'admin' || u.role === 'super_admin')) {
+        map.set(u.uid, u);
+      } else if (map.has(u.uid)) {
+        map.delete(u.uid);
+      }
     }
-  };
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.role === 'super_admin' && b.role !== 'super_admin') return -1;
+      if (b.role === 'super_admin' && a.role !== 'super_admin') return 1;
+      return a.fullName.localeCompare(b.fullName);
+    });
+  }, [fetchedAdmins, allUsers]);
 
-  const handleConfirm = async () => {
-    if (!confirmState) return;
-    setConfirmLoading(true);
+  const eligibleStudents = useMemo(() => {
+    const q = studentSearch.trim().toLowerCase();
+    return allUsers
+      .filter((u) => {
+        if (u.role !== 'student') return false;
+        if (!isAccountActive(u)) return false;
+        if (u.uid === currentAdminUid) return false;
+        if (u.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) return false;
+        if (!q) return true;
+        return (
+          u.fullName.toLowerCase().includes(q) ||
+          u.email.toLowerCase().includes(q) ||
+          (u.studentId || '').toLowerCase().includes(q) ||
+          (u.department || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+  }, [allUsers, currentAdminUid, studentSearch]);
+
+  const superAdminCount = useMemo(
+    () => admins.filter((a) => a.role === 'super_admin').length,
+    [admins],
+  );
+  const promotedAdminCount = useMemo(
+    () => admins.filter((a) => a.role === 'admin').length,
+    [admins],
+  );
+  const totalEligibleStudents = useMemo(
+    () =>
+      allUsers.filter(
+        (u) =>
+          u.role === 'student' &&
+          isAccountActive(u) &&
+          u.uid !== currentAdminUid &&
+          u.email.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL,
+      ).length,
+    [allUsers, currentAdminUid],
+  );
+
+  const handleToggleRole = async (target: UserProfile, grantAdmin: boolean) => {
     setError(null);
     setNotice(null);
+    setBusyUid(target.uid);
     try {
-      const { type, admin } = confirmState;
-      if (type === 'toggle-status') {
-        const nextActive = admin.isActive === false;
-        await setAdminStatus(admin.uid, nextActive);
-        setNotice(`${admin.fullName} has been ${nextActive ? 'activated' : 'deactivated'}.`);
-      } else {
-        await deleteAdminAccount(admin.uid);
-        setNotice(`Administrator ${admin.fullName} safely removed and logged.`);
-      }
-      setConfirmState(null);
+      const res = await setStudentAdminRole(target, grantAdmin, {
+        actorProfile: adminProfile,
+        isSuperAdmin: true,
+      });
+      setNotice(
+        res.message ||
+          (grantAdmin
+            ? `${target.fullName} has been promoted to Admin.`
+            : `Admin access removed for ${target.fullName}. Role restored to Student.`),
+      );
       await loadAdmins();
       onDataRefresh?.();
     } catch (err) {
-      setError(formatErrorMessage(err, 'Action failed.'));
-      setConfirmState(null);
+      setError(
+        formatErrorMessage(
+          err,
+          grantAdmin
+            ? 'Unable to promote student to Admin.'
+            : 'Unable to revoke Admin permissions.',
+        ),
+      );
     } finally {
-      setConfirmLoading(false);
+      setBusyUid(null);
     }
   };
 
   return (
     <div className="space-y-5 sm:space-y-6">
+      {/* Header Banner */}
       <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-[#0B4F32] shrink-0" />
             <h2 className="font-display text-lg font-bold text-[#0F172A]">
-              Administrator Accounts &amp; Role Control
+              One-Click Admin Role Management
             </h2>
           </div>
-          <p className="text-xs text-[#64748B] mt-1">
-            Super Admin control center for creating, editing, activating, and revoking campus administrator access.
+          <p className="text-xs text-[#64748B] mt-1 max-w-2xl">
+            Promote existing registered KUST students to Admin or revoke Admin permissions in a
+            single click. Student accounts and complaint histories remain intact without creating
+            duplicate accounts.
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => {
-            setShowCreate(true);
-            setCreateError(null);
-          }}
+          onClick={() => onNavigate('admin-students')}
           className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 min-h-[42px] rounded-xl bg-[#0B4F32] hover:bg-[#064E3B] text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
         >
-          <Plus className="w-4 h-4" />
-          Create Administrator
+          <Users className="w-4 h-4" />
+          Manage All Students
+          <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>
 
+      {/* Role KPI Summary */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4">
+        <div className="rounded-2xl p-4 sm:p-5 text-white bg-gradient-to-br from-[#0F172A] to-[#1E293B] shadow-md shadow-[#0F172A]/15 flex items-center justify-between">
+          <div>
+            <div className="text-xs font-semibold text-white/85">Super Admins</div>
+            <div className="font-display text-2xl sm:text-3xl font-extrabold tabular-nums mt-1">
+              {superAdminCount}
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="rounded-2xl p-4 sm:p-5 text-white bg-gradient-to-br from-[#0B4F32] to-[#064E3B] shadow-md shadow-[#0B4F32]/15 flex items-center justify-between">
+          <div>
+            <div className="text-xs font-semibold text-white/85">Promoted Student Admins</div>
+            <div className="font-display text-2xl sm:text-3xl font-extrabold tabular-nums mt-1">
+              {promotedAdminCount}
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+            <Shield className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="rounded-2xl p-4 sm:p-5 text-white bg-gradient-to-br from-[#D97706] to-[#B45309] shadow-md shadow-[#D97706]/15 flex items-center justify-between">
+          <div>
+            <div className="text-xs font-semibold text-white/85">Students Ready to Promote</div>
+            <div className="font-display text-2xl sm:text-3xl font-extrabold tabular-nums mt-1">
+              {totalEligibleStudents}
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+            <GraduationCap className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
+
+      {/* Feedback Alerts */}
       {notice && (
-        <div className="p-3.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-xs font-medium text-[#064E3B] flex items-center gap-2 break-words">
-          <CheckCircle2 className="w-4 h-4 text-[#0B4F32] shrink-0" />
-          <span>{notice}</span>
+        <div
+          role="status"
+          className="p-3.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-xs font-medium text-[#064E3B] flex items-center justify-between gap-2 break-words"
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-[#0B4F32] shrink-0" />
+            <span>{notice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Dismiss notification"
+            className="p-1 rounded-lg hover:bg-[#D1FAE5] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
       {error && (
-        <div className="p-3.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-xs font-medium text-[#B91C1C] break-words">
-          {error}
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-xs font-medium text-[#B91C1C] flex items-center justify-between gap-2 break-words"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label="Dismiss error"
+            className="p-1 rounded-lg hover:bg-[#FEE2E2] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
+      {/* Section 1: Active Administrators */}
       <div className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden shadow-xs">
-        {loading ? (
+        <div className="px-4 sm:px-6 py-4 border-b border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-base font-bold text-[#0F172A]">
+              Active Administrators ({admins.length})
+            </h3>
+            <p className="text-xs text-[#64748B] mt-0.5">
+              Super Admin accounts are protected. Click Remove Admin on any promoted Admin to
+              return them to Student immediately.
+            </p>
+          </div>
+        </div>
+
+        {loading && admins.length === 0 ? (
           <div className="p-4 sm:p-6 space-y-3">
             {[1, 2].map((i) => (
               <div key={i} className="h-12 bg-[#F1F5F9] rounded-xl animate-pulse" />
@@ -230,7 +313,7 @@ export function AdminManagementPage({
           </div>
         ) : admins.length === 0 ? (
           <div className="p-8 sm:p-10 text-center text-sm text-[#64748B]">
-            No administrator accounts found.
+            No active administrator accounts found.
           </div>
         ) : (
           <>
@@ -239,8 +322,10 @@ export function AdminManagementPage({
               {admins.map((adm) => {
                 const isProtected =
                   adm.uid === currentAdminUid ||
-                  adm.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL;
-                const isActive = adm.isActive !== false;
+                  adm.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL ||
+                  adm.role === 'super_admin';
+                const isBusy = busyUid === adm.uid;
+
                 return (
                   <div key={adm.uid} className="p-4 space-y-3">
                     <div className="flex items-start justify-between gap-3">
@@ -253,82 +338,42 @@ export function AdminManagementPage({
                           <div className="text-xs text-[#64748B] break-all">{adm.email}</div>
                         </div>
                       </div>
-                      {isActive ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-xs font-semibold text-[#047857] shrink-0">
-                          <UserCheck className="w-3.5 h-3.5" />
-                          Active
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs font-semibold text-[#B91C1C] shrink-0">
-                          <UserX className="w-3.5 h-3.5" />
-                          Deactivated
-                        </span>
-                      )}
+                      <RoleBadge role={adm.role} />
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      {adm.role === 'super_admin' ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] font-semibold text-[#B45309]">
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          Super Admin
+                    <div className="grid grid-cols-2 gap-1.5 text-xs text-[#475569]">
+                      <div>
+                        <span className="text-[#64748B]">ID: </span>
+                        <span className="font-mono font-semibold text-[#0B4F32]">
+                          {adm.studentId || '—'}
                         </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] font-semibold text-[#0B4F32]">
-                          <Shield className="w-3.5 h-3.5" />
-                          Administrator
-                        </span>
-                      )}
-                      <span className="font-mono font-semibold text-[#0B4F32]">
-                        {adm.studentId || '—'}
-                      </span>
-                    </div>
-
-                    <div className="text-xs text-[#475569] space-y-0.5">
-                      <div className="font-semibold text-[#0F172A]">{adm.department}</div>
-                      <div>{adm.program}</div>
-                      <div className="font-mono text-[11px] text-[#64748B] tabular-nums">
-                        Created {formatShortDate(adm.createdAt)}
+                      </div>
+                      <div>
+                        <span className="text-[#64748B]">Dept: </span>
+                        <span className="font-medium text-[#0F172A]">{adm.department || '—'}</span>
                       </div>
                     </div>
 
-                    <div className="pt-1 flex flex-wrap items-center gap-2">
+                    <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-xs font-semibold text-[#047857]">
+                        <UserCheck className="w-3.5 h-3.5" />
+                        Active
+                      </span>
+
                       {isProtected ? (
                         <span className="px-2.5 py-1 rounded-lg bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-semibold text-[#475569]">
                           Primary / Protected
                         </span>
                       ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => openEdit(adm)}
-                            className="inline-flex items-center gap-1 px-3 min-h-[38px] rounded-xl text-xs font-semibold text-[#0F172A] bg-[#F8FAFC] border border-[#E2E8F0] hover:bg-[#ECFDF5] hover:text-[#0B4F32] cursor-pointer"
-                          >
-                            <PencilLine className="w-3.5 h-3.5" />
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setConfirmState({ type: 'toggle-status', admin: adm })
-                            }
-                            className={`inline-flex items-center gap-1 px-3 min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer ${
-                              isActive
-                                ? 'bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] hover:bg-[#FEF3C7]'
-                                : 'bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] hover:bg-[#D1FAE5]'
-                            }`}
-                          >
-                            <Power className="w-3.5 h-3.5" />
-                            {isActive ? 'Deactivate' : 'Activate'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmState({ type: 'delete', admin: adm })}
-                            aria-label={`Remove ${adm.fullName}`}
-                            className="inline-flex items-center justify-center w-9 h-9 rounded-xl text-xs font-semibold text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FEE2E2] cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleToggleRole(adm, false)}
+                          className="inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-xl text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] shadow-xs disabled:opacity-60 transition-colors cursor-pointer"
+                        >
+                          <ShieldOff className="w-3.5 h-3.5" />
+                          {isBusy ? 'Removing...' : 'Remove Admin'}
+                        </button>
                       )}
                     </div>
                   </div>
@@ -342,20 +387,22 @@ export function AdminManagementPage({
                 <thead>
                   <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#64748B]">
                     <th className="py-3 px-6">Administrator</th>
-                    <th className="py-3 px-4">Staff ID</th>
-                    <th className="py-3 px-4">Office &amp; Department</th>
+                    <th className="py-3 px-4">Student / Staff ID</th>
+                    <th className="py-3 px-4">Department</th>
                     <th className="py-3 px-4">Role</th>
                     <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4">Created</th>
-                    <th className="py-3 px-6 text-right">Controls</th>
+                    <th className="py-3 px-4">Registered</th>
+                    <th className="py-3 px-6 text-right">Role Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F1F5F9] text-sm">
                   {admins.map((adm) => {
                     const isProtected =
                       adm.uid === currentAdminUid ||
-                      adm.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL;
-                    const isActive = adm.isActive !== false;
+                      adm.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL ||
+                      adm.role === 'super_admin';
+                    const isBusy = busyUid === adm.uid;
+
                     return (
                       <tr key={adm.uid} className="hover:bg-[#F8FAFC] transition-colors">
                         <td className="py-3.5 px-6">
@@ -372,35 +419,17 @@ export function AdminManagementPage({
                         <td className="py-3.5 px-4 font-mono text-xs font-semibold text-[#0B4F32] whitespace-nowrap">
                           {adm.studentId || '—'}
                         </td>
-                        <td className="py-3.5 px-4">
-                          <div className="text-xs font-semibold text-[#0F172A]">{adm.department}</div>
-                          <div className="text-xs text-[#64748B]">{adm.program}</div>
+                        <td className="py-3.5 px-4 text-xs font-medium text-[#0F172A]">
+                          {adm.department || '—'}
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          {adm.role === 'super_admin' ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-xs font-semibold text-[#B45309]">
-                              <ShieldCheck className="w-3.5 h-3.5" />
-                              Super Admin
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-xs font-semibold text-[#0B4F32]">
-                              <Shield className="w-3.5 h-3.5" />
-                              Administrator
-                            </span>
-                          )}
+                          <RoleBadge role={adm.role} />
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          {isActive ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-xs font-semibold text-[#047857]">
-                              <UserCheck className="w-3.5 h-3.5" />
-                              Active
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs font-semibold text-[#B91C1C]">
-                              <UserX className="w-3.5 h-3.5" />
-                              Deactivated
-                            </span>
-                          )}
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-xs font-semibold text-[#047857]">
+                            <UserCheck className="w-3.5 h-3.5" />
+                            Active
+                          </span>
                         </td>
                         <td className="py-3.5 px-4 text-xs font-mono tabular-nums text-[#64748B] whitespace-nowrap">
                           {formatShortDate(adm.createdAt)}
@@ -411,37 +440,15 @@ export function AdminManagementPage({
                               Primary / Protected
                             </span>
                           ) : (
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => openEdit(adm)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#0F172A] bg-[#F8FAFC] border border-[#E2E8F0] hover:bg-[#ECFDF5] hover:text-[#0B4F32] cursor-pointer"
-                              >
-                                <PencilLine className="w-3.5 h-3.5" />
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setConfirmState({ type: 'toggle-status', admin: adm })
-                                }
-                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                                  isActive
-                                    ? 'bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] hover:bg-[#FEF3C7]'
-                                    : 'bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] hover:bg-[#D1FAE5]'
-                                }`}
-                              >
-                                <Power className="w-3.5 h-3.5" />
-                                {isActive ? 'Deactivate' : 'Activate'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmState({ type: 'delete', admin: adm })}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FEE2E2] cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleToggleRole(adm, false)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] shadow-xs disabled:opacity-60 transition-colors cursor-pointer"
+                            >
+                              <ShieldOff className="w-3.5 h-3.5" />
+                              {isBusy ? 'Removing...' : 'Remove Admin'}
+                            </button>
                           )}
                         </td>
                       </tr>
@@ -454,314 +461,142 @@ export function AdminManagementPage({
         )}
       </div>
 
-      {/* Create Admin Modal */}
-      {showCreate && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-4 bg-[#0F172A]/45 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4 kust-enter">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0]">
-              <h3 className="font-display text-base font-bold text-[#0F172A]">
-                Create New Administrator Account
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowCreate(false)}
-                aria-label="Close modal"
-                className="w-9 h-9 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {/* Section 2: Quick One-Click Student Promotion */}
+      <div className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden shadow-xs">
+        <div className="px-4 sm:px-6 py-4 border-b border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="font-display text-base font-bold text-[#0F172A]">
+              Promote Registered Students to Admin
+            </h3>
+            <p className="text-xs text-[#64748B] mt-0.5">
+              Click Make Admin on any active student below to immediately grant Admin dashboard
+              permissions using their existing account.
+            </p>
+          </div>
 
-            {createError && (
-              <div className="p-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-xs text-[#B91C1C] break-words">
-                {createError}
-              </div>
-            )}
-
-            <form onSubmit={handleCreateSubmit} className="space-y-3.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                    Full Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Dr. Tariq Mehmood"
-                    className="w-full min-h-[40px] px-3 py-2 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                    Staff / Admin ID
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={staffId}
-                    onChange={(e) => setStaffId(e.target.value)}
-                    placeholder="ADM-KUST-102"
-                    className="w-full min-h-[40px] px-3 py-2 text-sm font-mono bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                    Email Address
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="tariq.admin@kust.edu.pk"
-                    className="w-full min-h-[40px] px-3 py-2 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                    Admin Role
-                  </label>
-                  <select
-                    value={role}
-                    onChange={(e) => setRole(e.target.value as 'admin' | 'super_admin')}
-                    className="w-full min-h-[40px] px-3 py-2 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
-                  >
-                    <option value="admin">Administrator</option>
-                    <option value="super_admin">Super Administrator</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                    Department
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={department}
-                    onChange={(e) => setDepartment(e.target.value)}
-                    className="w-full min-h-[40px] px-3 py-2 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                    Administrative Office
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={program}
-                    onChange={(e) => setProgram(e.target.value)}
-                    className="w-full min-h-[40px] px-3 py-2 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                    Phone Number
-                  </label>
-                  <input
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="w-full min-h-[40px] px-3 py-2 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                    Initial Password (min 8 chars)
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full min-h-[40px] px-3 py-2 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCreate(false)}
-                  className="w-full sm:w-auto px-4 min-h-[42px] text-xs font-semibold text-[#475569] border border-[#E2E8F0] rounded-xl hover:bg-[#F8FAFC] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={creating}
-                  className="w-full sm:w-auto px-4 min-h-[42px] text-xs font-semibold text-white bg-[#0B4F32] hover:bg-[#064E3B] rounded-xl disabled:opacity-60 cursor-pointer"
-                >
-                  {creating ? 'Creating...' : 'Create Admin Account'}
-                </button>
-              </div>
-            </form>
+          <div className="relative w-full sm:w-72">
+            <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={studentSearch}
+              onChange={(e) => setStudentSearch(e.target.value)}
+              placeholder="Search students to promote..."
+              className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
+            />
           </div>
         </div>
-      )}
 
-      {/* Edit Admin Modal */}
-      {editTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-4 bg-[#0F172A]/45 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4 kust-enter">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0]">
-              <h3 className="font-display text-base font-bold text-[#0F172A]">
-                Edit Administrator &amp; Role
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditTarget(null)}
-                aria-label="Close modal"
-                className="w-9 h-9 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+        {eligibleStudents.length === 0 ? (
+          <div className="p-8 text-center text-sm text-[#64748B]">
+            {studentSearch.trim()
+              ? 'No active students match your search.'
+              : 'All active registered students are already administrators, or no students have registered yet.'}
+          </div>
+        ) : (
+          <>
+            {/* Mobile & Tablet Stacked Cards */}
+            <div className="lg:hidden divide-y divide-[#F1F5F9]">
+              {eligibleStudents.map((stu) => {
+                const isBusy = busyUid === stu.uid;
+                return (
+                  <div key={stu.uid} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <UserAvatar name={stu.fullName} avatarUrl={stu.avatarUrl} size="sm" />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm text-[#0F172A] break-words">
+                            {stu.fullName}
+                          </div>
+                          <div className="text-xs text-[#64748B] break-all">{stu.email}</div>
+                        </div>
+                      </div>
+                      <RoleBadge role="student" />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#475569]">
+                      <div>
+                        <span className="font-mono font-semibold text-[#0B4F32]">
+                          {stu.studentId || '—'}
+                        </span>
+                        <span className="mx-1.5 text-[#CBD5E1]">&middot;</span>
+                        <span>{stu.department || '—'}</span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleToggleRole(stu, true)}
+                        className="inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-xl text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] shadow-xs disabled:opacity-60 transition-colors cursor-pointer"
+                      >
+                        <ShieldPlus className="w-3.5 h-3.5" />
+                        {isBusy ? 'Promoting...' : 'Make Admin'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
-            {editError && (
-              <div className="p-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-xs text-[#B91C1C] break-words">
-                {editError}
-              </div>
-            )}
-
-            <form onSubmit={handleEditSubmit} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editFullName}
-                  onChange={(e) => setEditFullName(e.target.value)}
-                  className="w-full min-h-[40px] px-3 py-2 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                  Department
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editDepartment}
-                  onChange={(e) => setEditDepartment(e.target.value)}
-                  className="w-full min-h-[40px] px-3 py-2 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                  Administrative Office
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editProgram}
-                  onChange={(e) => setEditProgram(e.target.value)}
-                  className="w-full min-h-[40px] px-3 py-2 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                  Phone Number
-                </label>
-                <input
-                  type="tel"
-                  value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value)}
-                  className="w-full min-h-[40px] px-3 py-2 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#0F172A] mb-1">
-                  Assigned Role
-                </label>
-                <select
-                  value={editRole}
-                  onChange={(e) => setEditRole(e.target.value as UserRole)}
-                  className="w-full min-h-[40px] px-3 py-2 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
-                >
-                  <option value="admin">Administrator</option>
-                  <option value="super_admin">Super Administrator</option>
-                  <option value="student">Revoke Admin (Demote to Student)</option>
-                </select>
-              </div>
-
-              <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditTarget(null)}
-                  className="w-full sm:w-auto px-4 min-h-[42px] text-xs font-semibold text-[#475569] border border-[#E2E8F0] rounded-xl hover:bg-[#F8FAFC] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingEdit}
-                  className="w-full sm:w-auto px-4 min-h-[42px] text-xs font-semibold text-white bg-[#0B4F32] hover:bg-[#064E3B] rounded-xl disabled:opacity-60 cursor-pointer"
-                >
-                  {savingEdit ? 'Saving...' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      <ConfirmDialog
-        open={Boolean(confirmState)}
-        title={
-          confirmState?.type === 'delete'
-            ? 'Remove Administrator Account'
-            : confirmState?.admin.isActive === false
-              ? 'Activate Administrator'
-              : 'Deactivate Administrator'
-        }
-        message={
-          confirmState?.type === 'delete'
-            ? `Are you sure you want to delete administrator access for ${confirmState.admin.fullName} (${confirmState.admin.email})? Historical audit logs will remain immutable.`
-            : confirmState?.admin.isActive === false
-              ? `Restore administrative portal access for ${confirmState?.admin.fullName}?`
-              : `Deactivate ${confirmState?.admin.fullName}? All active admin sessions will be signed out immediately.`
-        }
-        confirmLabel={
-          confirmState?.type === 'delete'
-            ? 'Delete Administrator'
-            : confirmState?.admin.isActive === false
-              ? 'Activate Admin'
-              : 'Deactivate Admin'
-        }
-        tone={
-          confirmState?.type === 'delete'
-            ? 'danger'
-            : confirmState?.admin.isActive === false
-              ? 'primary'
-              : 'warning'
-        }
-        loading={confirmLoading}
-        onConfirm={handleConfirm}
-        onCancel={() => setConfirmState(null)}
-      />
+            {/* Desktop Table */}
+            <div className="hidden lg:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#64748B]">
+                    <th className="py-3 px-6">Student</th>
+                    <th className="py-3 px-4">Student ID</th>
+                    <th className="py-3 px-4">Department</th>
+                    <th className="py-3 px-4">Current Role</th>
+                    <th className="py-3 px-4">Registered</th>
+                    <th className="py-3 px-6 text-right">One-Click Promotion</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F1F5F9] text-sm">
+                  {eligibleStudents.map((stu) => {
+                    const isBusy = busyUid === stu.uid;
+                    return (
+                      <tr key={stu.uid} className="hover:bg-[#F8FAFC] transition-colors">
+                        <td className="py-3.5 px-6">
+                          <div className="flex items-center gap-3">
+                            <UserAvatar name={stu.fullName} avatarUrl={stu.avatarUrl} size="sm" />
+                            <div className="min-w-0">
+                              <div className="font-semibold text-[#0F172A] truncate">
+                                {stu.fullName}
+                              </div>
+                              <div className="text-xs text-[#64748B] truncate">{stu.email}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 font-mono text-xs font-semibold text-[#0B4F32] whitespace-nowrap">
+                          {stu.studentId || '—'}
+                        </td>
+                        <td className="py-3.5 px-4 text-xs font-medium text-[#0F172A]">
+                          {stu.department || '—'}
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <RoleBadge role="student" />
+                        </td>
+                        <td className="py-3.5 px-4 text-xs font-mono tabular-nums text-[#64748B] whitespace-nowrap">
+                          {formatShortDate(stu.createdAt)}
+                        </td>
+                        <td className="py-3.5 px-6 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleToggleRole(stu, true)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] shadow-xs disabled:opacity-60 transition-colors cursor-pointer"
+                          >
+                            <ShieldPlus className="w-3.5 h-3.5" />
+                            {isBusy ? 'Promoting...' : 'Make Admin'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

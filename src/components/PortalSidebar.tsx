@@ -116,9 +116,11 @@ export function PortalSidebar({
     { view: 'admin-complaints', label: 'Manage Complaints', icon: ClipboardList },
     { view: 'admin-departments', label: 'Departments', icon: Building2 },
     { view: 'admin-analytics', label: 'Analytics', icon: BarChart3 },
-    { view: 'admin-audit-logs', label: 'Activity Logs', icon: History },
     ...(isSuperAdmin
-      ? [{ view: 'admin-management' as AppView, label: 'Admin Management', icon: ShieldCheck }]
+      ? [
+          { view: 'admin-audit-logs' as AppView, label: 'Audit Logs', icon: History },
+          { view: 'admin-management' as AppView, label: 'Admin Management', icon: ShieldCheck },
+        ]
       : []),
     { view: 'notifications', label: 'Notifications', icon: Bell },
     { view: 'profile', label: 'Admin Profile', icon: UserCircle2 },

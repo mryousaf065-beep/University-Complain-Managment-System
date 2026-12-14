@@ -82,7 +82,12 @@ export interface ComplaintRecord {
   adminRemarks: string;
   attachmentUrl: string;
   attachmentName: string;
+  isDeleted?: boolean;
   deletedAt?: string;
+  deletedBy?: string;
+  deletedByName?: string;
+  deletedByRole?: string;
+  deleteReason?: string;
   createdAt?: TimestampValue;
   updatedAt?: TimestampValue;
 }
@@ -130,6 +135,7 @@ export interface SystemSettingsRecord {
   portalName: string;
   allowStudentRegistration: string;
   allowComplaintAttachments: string;
+  allowAdminComplaintDelete: string;
   defaultSlaHours: string;
   portalAnnouncement: string;
 }

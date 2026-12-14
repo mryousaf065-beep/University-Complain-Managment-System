@@ -7,12 +7,17 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
+  GraduationCap,
   KeyRound,
   PauseCircle,
   PencilLine,
   PlayCircle,
   RotateCcw,
   Search,
+  Shield,
+  ShieldCheck,
+  ShieldOff,
+  ShieldPlus,
   Trash2,
   UserCheck,
   UserX,
@@ -28,20 +33,26 @@ import {
   removeStudentByAdmin,
   resetStudentPasswordByAdmin,
   restoreStudentByAdmin,
+  setStudentAdminRole,
   setStudentStatusByAdmin,
   updateStudentByAdmin,
 } from '../lib/ucmsService';
 import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
   SEMESTER_OPTIONS,
   type AccountStatus,
   type ComplaintRecord,
   type UserProfile,
+  type UserRole,
 } from '../types/ucms';
 
 interface AdminStudentsPageProps {
   users: UserProfile[];
   complaints: ComplaintRecord[];
   isSessionAuth: boolean;
+  isSuperAdmin: boolean;
+  currentAdminUid: string;
+  adminProfile: UserProfile;
   onDataRefresh?: () => void;
 }
 
@@ -89,22 +100,52 @@ function AccountStatusBadge({ status }: { status: AccountStatus }) {
   );
 }
 
+function RoleBadge({ role }: { role: UserRole }) {
+  if (role === 'super_admin') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-xs font-semibold text-[#B45309] whitespace-nowrap">
+        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+        Super Admin
+      </span>
+    );
+  }
+  if (role === 'admin') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-xs font-semibold text-[#0B4F32] whitespace-nowrap">
+        <Shield className="w-3.5 h-3.5 shrink-0" />
+        Admin
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-semibold text-[#334155] whitespace-nowrap">
+      <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+      Student
+    </span>
+  );
+}
+
 export function AdminStudentsPage({
   users,
   complaints,
   isSessionAuth,
+  isSuperAdmin,
+  currentAdminUid,
+  adminProfile,
   onDataRefresh,
 }: AdminStudentsPageProps) {
   const [activeTab, setActiveTab] = useState<DirectoryTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [deptFilter, setDeptFilter] = useState('All');
   const [semesterFilter, setSemesterFilter] = useState('All');
+  const [roleFilter, setRoleFilter] = useState<'all' | 'student' | 'admin'>('all');
   const [sortBy, setSortBy] = useState<SortOption>('date_desc');
   const [pageSize, setPageSize] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
 
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [roleBusyUid, setRoleBusyUid] = useState<string | null>(null);
 
   // View Student Details Modal
   const [detailTarget, setDetailTarget] = useState<UserProfile | null>(null);
@@ -138,7 +179,17 @@ export function AdminStudentsPage({
   const [actionReason, setActionReason] = useState('');
   const [lifecycleLoading, setLifecycleLoading] = useState(false);
 
-  const studentUsers = useMemo(() => users.filter((u) => u.role === 'student'), [users]);
+  const studentUsers = useMemo(
+    () =>
+      users.filter(
+        (u) =>
+          u.role === 'student' ||
+          (u.role === 'admin' &&
+            u.email.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL &&
+            u.uid !== currentAdminUid),
+      ),
+    [users, currentAdminUid],
+  );
 
   const departmentsList = useMemo(() => {
     const set = new Set<string>();
@@ -175,17 +226,22 @@ export function AdminStudentsPage({
     let active = 0;
     let suspended = 0;
     let removed = 0;
+    let promotedAdmins = 0;
     for (const u of studentUsers) {
       const st = getStudentStatus(u);
       if (st === 'active') active++;
       else if (st === 'suspended') suspended++;
       else removed++;
+      if (u.role === 'admin' && st !== 'removed') {
+        promotedAdmins++;
+      }
     }
     return {
       totalPortal: active + suspended,
       active,
       suspended,
       removed,
+      promotedAdmins,
     };
   }, [studentUsers]);
 
@@ -198,6 +254,7 @@ export function AdminStudentsPage({
       if (activeTab === 'suspended' && status !== 'suspended') return false;
       if (activeTab === 'removed' && status !== 'removed') return false;
 
+      if (roleFilter !== 'all' && u.role !== roleFilter) return false;
       if (deptFilter !== 'All' && u.department !== deptFilter) return false;
       if (semesterFilter !== 'All' && (u.semester || '1st Semester') !== semesterFilter) {
         return false;
@@ -231,11 +288,11 @@ export function AdminStudentsPage({
       }
     });
     return sorted;
-  }, [studentUsers, activeTab, searchQuery, deptFilter, semesterFilter, sortBy]);
+  }, [studentUsers, activeTab, roleFilter, searchQuery, deptFilter, semesterFilter, sortBy]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, searchQuery, deptFilter, semesterFilter, sortBy, pageSize]);
+  }, [activeTab, roleFilter, searchQuery, deptFilter, semesterFilter, sortBy, pageSize]);
 
   const totalPages = Math.max(1, Math.ceil(filteredAndSortedStudents.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
@@ -389,6 +446,40 @@ export function AdminStudentsPage({
     }
   };
 
+  const handleToggleAdminRole = async (target: UserProfile, grantAdmin: boolean) => {
+    if (!isSuperAdmin) return;
+    setActionError(null);
+    setActionNotice(null);
+    setRoleBusyUid(target.uid);
+    try {
+      const res = await setStudentAdminRole(target, grantAdmin, {
+        actorProfile: adminProfile,
+        isSuperAdmin,
+      });
+      setActionNotice(
+        res.message ||
+          (grantAdmin
+            ? `${target.fullName} has been promoted to Admin.`
+            : `Admin role removed for ${target.fullName}.`),
+      );
+      if (detailTarget && detailTarget.uid === target.uid) {
+        setDetailTarget({ ...detailTarget, role: grantAdmin ? 'admin' : 'student' });
+      }
+      onDataRefresh?.();
+    } catch (err) {
+      setActionError(
+        formatErrorMessage(
+          err,
+          grantAdmin
+            ? 'Unable to promote student to Admin.'
+            : 'Unable to remove Admin role from user.',
+        ),
+      );
+    } finally {
+      setRoleBusyUid(null);
+    }
+  };
+
   return (
     <div className="space-y-5 sm:space-y-6">
       {/* KPI Cards */}
@@ -447,12 +538,12 @@ export function AdminStudentsPage({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-base font-bold text-[#0F172A]">
-              Student Account Management &amp; Removal Console
+              Student Directory &amp; Role Management
             </h2>
             <p className="text-xs text-[#64748B] mt-0.5 tabular-nums">
               {activeTab === 'removed'
                 ? `Viewing ${filteredAndSortedStudents.length} removed student records (complaint & audit history preserved)`
-                : `Showing ${filteredAndSortedStudents.length} of ${summary.totalPortal} portal students`}
+                : `Showing ${filteredAndSortedStudents.length} of ${summary.totalPortal} registered accounts (${summary.promotedAdmins} promoted to Admin)`}
             </p>
           </div>
 
@@ -505,6 +596,17 @@ export function AdminStudentsPage({
           </div>
 
           <select
+            aria-label="Filter by Role"
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value as 'all' | 'student' | 'admin')}
+            className="min-h-[40px] px-3 py-2 text-xs font-medium bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
+          >
+            <option value="all">All Roles</option>
+            <option value="student">Role: Student</option>
+            <option value="admin">Role: Admin ({summary.promotedAdmins})</option>
+          </select>
+
+          <select
             aria-label="Filter by Department"
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value)}
@@ -530,18 +632,6 @@ export function AdminStudentsPage({
                 {s}
               </option>
             ))}
-          </select>
-
-          <select
-            aria-label="Filter by Account Status"
-            value={activeTab}
-            onChange={(e) => setActiveTab(e.target.value as DirectoryTab)}
-            className="min-h-[40px] px-3 py-2 text-xs font-medium bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B4F32]/20 focus:border-[#0B4F32]"
-          >
-            <option value="all">Status: All Portal</option>
-            <option value="active">Status: Active</option>
-            <option value="suspended">Status: Suspended</option>
-            <option value="removed">Status: Removed</option>
           </select>
 
           <div className="relative">
@@ -615,6 +705,15 @@ export function AdminStudentsPage({
                 const status = getStudentStatus(u);
                 const isRemoved = status === 'removed';
                 const isSuspended = status === 'suspended';
+                const isPromotedAdmin = u.role === 'admin';
+                const isRoleBusy = roleBusyUid === u.uid;
+                const canChangeRole =
+                  isSuperAdmin &&
+                  !isRemoved &&
+                  u.uid !== currentAdminUid &&
+                  u.email.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL &&
+                  u.role !== 'super_admin';
+
                 return (
                   <div key={u.uid} className="p-4 space-y-3">
                     <div className="flex items-start justify-between gap-3">
@@ -632,7 +731,10 @@ export function AdminStudentsPage({
                           </div>
                         </div>
                       </div>
-                      <AccountStatusBadge status={status} />
+                      <div className="flex flex-col items-end gap-1.5 shrink-0">
+                        <RoleBadge role={u.role} />
+                        <AccountStatusBadge status={status} />
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-[#475569]">
@@ -655,6 +757,30 @@ export function AdminStudentsPage({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {canChangeRole && !isPromotedAdmin && status === 'active' && (
+                        <button
+                          type="button"
+                          disabled={isRoleBusy}
+                          onClick={() => void handleToggleAdminRole(u, true)}
+                          className="inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-xl text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] shadow-xs disabled:opacity-60 transition-colors cursor-pointer"
+                        >
+                          <ShieldPlus className="w-3.5 h-3.5" />
+                          {isRoleBusy ? 'Promoting...' : 'Make Admin'}
+                        </button>
+                      )}
+
+                      {canChangeRole && isPromotedAdmin && (
+                        <button
+                          type="button"
+                          disabled={isRoleBusy}
+                          onClick={() => void handleToggleAdminRole(u, false)}
+                          className="inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-xl text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] shadow-xs disabled:opacity-60 transition-colors cursor-pointer"
+                        >
+                          <ShieldOff className="w-3.5 h-3.5" />
+                          {isRoleBusy ? 'Removing...' : 'Remove Admin'}
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => void openStudentDetails(u)}
@@ -664,7 +790,7 @@ export function AdminStudentsPage({
                         View
                       </button>
 
-                      {isSessionAuth && !isRemoved && (
+                      {isSessionAuth && !isRemoved && !isPromotedAdmin && (
                         <>
                           <button
                             type="button"
@@ -744,9 +870,9 @@ export function AdminStudentsPage({
                     <th className="py-3 px-4">Student ID</th>
                     <th className="py-3 px-4">Email</th>
                     <th className="py-3 px-4">Department</th>
-                    <th className="py-3 px-4">Semester</th>
-                    <th className="py-3 px-4">Account Status</th>
-                    <th className="py-3 px-4">Registration Date</th>
+                    <th className="py-3 px-4">Role</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4">Registered</th>
                     <th className="py-3 px-5 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -755,16 +881,26 @@ export function AdminStudentsPage({
                     const status = getStudentStatus(u);
                     const isRemoved = status === 'removed';
                     const isSuspended = status === 'suspended';
+                    const isPromotedAdmin = u.role === 'admin';
+                    const isRoleBusy = roleBusyUid === u.uid;
+                    const canChangeRole =
+                      isSuperAdmin &&
+                      !isRemoved &&
+                      u.uid !== currentAdminUid &&
+                      u.email.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL &&
+                      u.role !== 'super_admin';
+
                     return (
                       <tr key={u.uid} className="hover:bg-[#F8FAFC] transition-colors">
                         <td className="py-3.5 px-5">
                           <div className="flex items-center gap-3">
                             <UserAvatar name={u.fullName} avatarUrl={u.avatarUrl} size="sm" />
                             <div className="min-w-0">
-                              <div className="font-semibold text-[#0F172A] truncate max-w-[170px]">
+                              <div className="font-semibold text-[#0F172A] truncate max-w-[165px]">
                                 {u.fullName}
                               </div>
                               <div className="text-[11px] text-[#64748B] font-mono tabular-nums">
+                                {u.semester || '1st Semester'} &middot;{' '}
                                 {complaintCountByUid.get(u.uid) || 0} complaints
                               </div>
                             </div>
@@ -773,14 +909,14 @@ export function AdminStudentsPage({
                         <td className="py-3.5 px-4 font-mono text-xs font-semibold text-[#0B4F32] whitespace-nowrap">
                           {u.studentId || '—'}
                         </td>
-                        <td className="py-3.5 px-4 text-xs text-[#475569] max-w-[200px] truncate">
+                        <td className="py-3.5 px-4 text-xs text-[#475569] max-w-[190px] truncate">
                           {u.email}
                         </td>
-                        <td className="py-3.5 px-4 text-xs font-medium text-[#0F172A]">
+                        <td className="py-3.5 px-4 text-xs font-medium text-[#0F172A] max-w-[155px] truncate">
                           {u.department || '—'}
                         </td>
-                        <td className="py-3.5 px-4 text-xs text-[#475569] whitespace-nowrap">
-                          {u.semester || '1st Semester'}
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <RoleBadge role={u.role} />
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <AccountStatusBadge status={status} />
@@ -790,6 +926,32 @@ export function AdminStudentsPage({
                         </td>
                         <td className="py-3.5 px-5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
+                            {canChangeRole && !isPromotedAdmin && status === 'active' && (
+                              <button
+                                type="button"
+                                disabled={isRoleBusy}
+                                onClick={() => void handleToggleAdminRole(u, true)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] shadow-xs disabled:opacity-60 transition-colors cursor-pointer"
+                                title="Promote this existing student to Admin in one click"
+                              >
+                                <ShieldPlus className="w-3.5 h-3.5" />
+                                {isRoleBusy ? 'Promoting...' : 'Make Admin'}
+                              </button>
+                            )}
+
+                            {canChangeRole && isPromotedAdmin && (
+                              <button
+                                type="button"
+                                disabled={isRoleBusy}
+                                onClick={() => void handleToggleAdminRole(u, false)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] shadow-xs disabled:opacity-60 transition-colors cursor-pointer"
+                                title="Revoke Admin permissions and change role back to Student"
+                              >
+                                <ShieldOff className="w-3.5 h-3.5" />
+                                {isRoleBusy ? 'Removing...' : 'Remove Admin'}
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               onClick={() => void openStudentDetails(u)}
@@ -800,7 +962,7 @@ export function AdminStudentsPage({
                               View
                             </button>
 
-                            {isSessionAuth && !isRemoved && (
+                            {isSessionAuth && !isRemoved && !isPromotedAdmin && (
                               <>
                                 <button
                                   type="button"
@@ -951,6 +1113,7 @@ export function AdminStudentsPage({
                     <h3 className="font-display text-base sm:text-lg font-bold text-[#0F172A] break-words">
                       {detailTarget.fullName}
                     </h3>
+                    <RoleBadge role={detailTarget.role} />
                     <AccountStatusBadge status={getStudentStatus(detailTarget)} />
                   </div>
                   <p className="text-xs text-[#64748B] break-all mt-0.5">{detailTarget.email}</p>

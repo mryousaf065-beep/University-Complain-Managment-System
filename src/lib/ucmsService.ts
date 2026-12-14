@@ -1,6 +1,5 @@
 import {
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -26,7 +25,6 @@ import {
   type NotificationRecord,
   type SystemSettingsRecord,
   type UserProfile,
-  type UserRole,
 } from '../types/ucms';
 import { apiUrl } from './apiBase';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
@@ -59,8 +57,9 @@ export async function fetchSessionPortalData(isAdminUser: boolean): Promise<{
   notifications: NotificationRecord[];
   departments: DepartmentRecord[];
   users: UserProfile[];
+  allowAdminComplaintDelete: boolean;
 }> {
-  const [complaints, departments, notifications, users] = await Promise.all([
+  const [complaints, departments, notifications, users, adminSettings] = await Promise.all([
     sessionApiFetch<ComplaintRecord[]>('/api/complaints'),
     sessionApiFetch<DepartmentRecord[]>('/api/departments'),
     isAdminUser
@@ -69,8 +68,17 @@ export async function fetchSessionPortalData(isAdminUser: boolean): Promise<{
     isAdminUser
       ? sessionApiFetch<UserProfile[]>('/api/admin/students')
       : Promise.resolve<UserProfile[]>([]),
+    isAdminUser
+      ? sessionApiFetch<SystemSettingsRecord>('/api/admin/settings').catch(() => null)
+      : Promise.resolve<SystemSettingsRecord | null>(null),
   ]);
-  return { complaints, notifications, departments, users };
+  return {
+    complaints,
+    notifications,
+    departments,
+    users,
+    allowAdminComplaintDelete: adminSettings?.allowAdminComplaintDelete === 'true',
+  };
 }
 
 export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
@@ -360,13 +368,290 @@ export async function updateComplaintByAdmin(input: {
   }
 }
 
-export async function deleteComplaintByAdmin(complaintId: string): Promise<void> {
-  if (!isUsingSessionApi()) {
-    throw new Error('Safe complaint archival requires session admin authentication.');
+export interface AdminActorContext {
+  complaint?: ComplaintRecord;
+  actorProfile?: UserProfile;
+  isSuperAdmin?: boolean;
+}
+
+function resolveFirestoreActor(context?: AdminActorContext): {
+  uid: string;
+  name: string;
+  email: string;
+  role: 'super_admin' | 'admin';
+} {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Administrator authentication is required.');
   }
-  await sessionApiFetch(`/api/admin/complaints/${encodeURIComponent(complaintId)}`, {
-    method: 'DELETE',
-  });
+  const rawName = (context?.actorProfile?.fullName || user.displayName || 'Administrator').trim();
+  const rawEmail = (context?.actorProfile?.email || user.email || 'admin@kust.edu.pk').trim();
+  const isSuper =
+    Boolean(context?.isSuperAdmin) ||
+    rawEmail.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL ||
+    context?.actorProfile?.role === 'super_admin';
+  return {
+    uid: user.uid,
+    name: (rawName.length >= 2 ? rawName : 'Administrator').slice(0, 120),
+    email: (rawEmail.length >= 3 ? rawEmail : 'admin@kust.edu.pk').slice(0, 160),
+    role: isSuper ? 'super_admin' : 'admin',
+  };
+}
+
+export async function deleteComplaintByAdmin(
+  complaintId: string,
+  reason = '',
+  context?: AdminActorContext,
+): Promise<{ ok: boolean; complaintId: string; trackingId: string; deletedAt: string; message: string }> {
+  if (isUsingSessionApi()) {
+    return sessionApiFetch(`/api/admin/complaints/${encodeURIComponent(complaintId)}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ reason: reason.trim() }),
+    });
+  }
+
+  const path = `complaints/${complaintId}`;
+  try {
+    const actor = resolveFirestoreActor(context);
+    const complaintRef = doc(db, 'complaints', complaintId);
+    let target = context?.complaint;
+    if (!target) {
+      const snap = await getDoc(complaintRef);
+      if (!snap.exists()) {
+        throw new Error('Complaint not found.');
+      }
+      target = { id: snap.id, ...(snap.data() as Omit<ComplaintRecord, 'id'>) };
+    }
+
+    const nowIso = new Date().toISOString();
+    const cleanReason = reason.trim().slice(0, 300);
+    const auditRef = doc(collection(db, 'auditLogs'));
+    const batch = writeBatch(db);
+
+    batch.update(complaintRef, {
+      isDeleted: true,
+      deletedAt: nowIso,
+      deletedBy: actor.uid,
+      deletedByName: actor.name,
+      deletedByRole: actor.role,
+      deleteReason: cleanReason,
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.set(auditRef, {
+      adminUid: actor.uid,
+      adminName: actor.name,
+      adminEmail: actor.email,
+      actionType: 'COMPLAINT_DELETED',
+      targetType: 'complaint',
+      targetId: complaintId,
+      targetLabel: `${target.trackingId} - ${target.title}`.slice(0, 200),
+      previousValues: JSON.stringify({
+        trackingId: target.trackingId,
+        title: target.title,
+        status: target.status,
+        category: target.category,
+        studentName: target.studentName,
+        studentEmail: target.studentEmail,
+      }).slice(0, 4000),
+      updatedValues: JSON.stringify({
+        isDeleted: true,
+        deletedAt: nowIso,
+        deletedBy: actor.name,
+        deletedByRole: actor.role,
+        reason: cleanReason || 'Deleted by administrator',
+      }).slice(0, 4000),
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+
+    return {
+      ok: true,
+      complaintId,
+      trackingId: target.trackingId,
+      deletedAt: nowIso,
+      message: `Complaint ${target.trackingId} ("${target.title}") has been deleted and archived.`,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function fetchDeletedComplaintsBySuperAdmin(): Promise<ComplaintRecord[]> {
+  if (isUsingSessionApi()) {
+    return sessionApiFetch<ComplaintRecord[]>('/api/admin/complaints/deleted');
+  }
+
+  const path = 'complaints';
+  try {
+    const q = query(collection(db, path), where('isDeleted', '==', true), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ComplaintRecord, 'id'>),
+      }))
+      .sort(
+        (a, b) =>
+          toMillis(b.deletedAt || b.updatedAt) - toMillis(a.deletedAt || a.updatedAt),
+      );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function restoreComplaintBySuperAdmin(
+  complaintId: string,
+  reason = '',
+  context?: AdminActorContext,
+): Promise<{ ok: boolean; complaint: ComplaintRecord; message: string }> {
+  if (isUsingSessionApi()) {
+    return sessionApiFetch(`/api/admin/complaints/${encodeURIComponent(complaintId)}/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: reason.trim() }),
+    });
+  }
+
+  const path = `complaints/${complaintId}`;
+  try {
+    const actor = resolveFirestoreActor(context);
+    const complaintRef = doc(db, 'complaints', complaintId);
+    const snap = await getDoc(complaintRef);
+    if (!snap.exists()) {
+      throw new Error('Complaint not found.');
+    }
+    const existing = { id: snap.id, ...(snap.data() as Omit<ComplaintRecord, 'id'>) };
+    const cleanReason = reason.trim().slice(0, 300);
+    const auditRef = doc(collection(db, 'auditLogs'));
+    const batch = writeBatch(db);
+
+    batch.update(complaintRef, {
+      isDeleted: false,
+      deletedAt: '',
+      deletedBy: '',
+      deletedByName: '',
+      deletedByRole: '',
+      deleteReason: '',
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.set(auditRef, {
+      adminUid: actor.uid,
+      adminName: actor.name,
+      adminEmail: actor.email,
+      actionType: 'COMPLAINT_RESTORED',
+      targetType: 'complaint',
+      targetId: complaintId,
+      targetLabel: `${existing.trackingId} - ${existing.title}`.slice(0, 200),
+      previousValues: JSON.stringify({
+        isDeleted: true,
+        deletedAt: existing.deletedAt || '',
+        deletedBy: existing.deletedByName || existing.deletedBy || '',
+      }).slice(0, 4000),
+      updatedValues: JSON.stringify({
+        isDeleted: false,
+        status: existing.status,
+        reason: cleanReason || 'Restored by Super Admin',
+      }).slice(0, 4000),
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+
+    return {
+      ok: true,
+      complaint: {
+        ...existing,
+        isDeleted: false,
+        deletedAt: '',
+        deletedBy: '',
+        deletedByName: '',
+        deletedByRole: '',
+        deleteReason: '',
+      },
+      message: `Complaint ${existing.trackingId} has been restored to active complaints.`,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function permanentlyDeleteComplaintBySuperAdmin(
+  complaintId: string,
+  confirmationTrackingId: string,
+  context?: AdminActorContext,
+): Promise<{ ok: boolean; complaintId: string; trackingId: string; message: string }> {
+  if (isUsingSessionApi()) {
+    return sessionApiFetch(`/api/admin/complaints/${encodeURIComponent(complaintId)}/permanent`, {
+      method: 'DELETE',
+      body: JSON.stringify({
+        confirmPermanent: true,
+        confirmationTrackingId: confirmationTrackingId.trim().toUpperCase(),
+      }),
+    });
+  }
+
+  const path = `complaints/${complaintId}`;
+  try {
+    const actor = resolveFirestoreActor(context);
+    const complaintRef = doc(db, 'complaints', complaintId);
+    const snap = await getDoc(complaintRef);
+    if (!snap.exists()) {
+      throw new Error('Complaint not found.');
+    }
+    const existing = { id: snap.id, ...(snap.data() as Omit<ComplaintRecord, 'id'>) };
+    if (!existing.isDeleted) {
+      throw new Error('Complaint must be soft-deleted before permanent removal.');
+    }
+    if (confirmationTrackingId.trim().toUpperCase() !== existing.trackingId.trim().toUpperCase()) {
+      throw new Error(`Please type ${existing.trackingId} to confirm permanent deletion.`);
+    }
+
+    const [updatesSnap, notifSnap] = await Promise.all([
+      getDocs(query(collection(db, 'complaints', complaintId, 'updates'), limit(100))),
+      getDocs(query(collection(db, 'notifications'), where('complaintId', '==', complaintId), limit(100))),
+    ]);
+
+    const batch = writeBatch(db);
+    updatesSnap.docs.forEach((d) => batch.delete(d.ref));
+    notifSnap.docs.forEach((d) => batch.delete(d.ref));
+    batch.delete(complaintRef);
+
+    const auditRef = doc(collection(db, 'auditLogs'));
+    batch.set(auditRef, {
+      adminUid: actor.uid,
+      adminName: actor.name,
+      adminEmail: actor.email,
+      actionType: 'COMPLAINT_PERMANENTLY_DELETED',
+      targetType: 'complaint',
+      targetId: complaintId,
+      targetLabel: `${existing.trackingId} - ${existing.title}`.slice(0, 200),
+      previousValues: JSON.stringify({
+        trackingId: existing.trackingId,
+        title: existing.title,
+        status: existing.status,
+        studentName: existing.studentName,
+        studentEmail: existing.studentEmail,
+      }).slice(0, 4000),
+      updatedValues: JSON.stringify({
+        permanentlyDeleted: true,
+        deletedBy: actor.name,
+      }).slice(0, 4000),
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+
+    return {
+      ok: true,
+      complaintId,
+      trackingId: existing.trackingId,
+      message: `Complaint ${existing.trackingId} and its related records have been permanently deleted.`,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }
 
 export async function fetchStudentDetailByAdmin(uid: string): Promise<{
@@ -445,52 +730,34 @@ export async function deleteStudentByAdmin(uid: string): Promise<void> {
 }
 
 export async function fetchAdminsList(): Promise<UserProfile[]> {
-  return sessionApiFetch<UserProfile[]>('/api/admin/admins');
-}
+  if (isUsingSessionApi()) {
+    return sessionApiFetch<UserProfile[]>('/api/admin/admins');
+  }
 
-export async function createAdminAccount(payload: {
-  fullName: string;
-  email: string;
-  staffId: string;
-  department: string;
-  program: string;
-  phone: string;
-  role: 'admin' | 'super_admin';
-  password: string;
-}): Promise<{ user: UserProfile }> {
-  return sessionApiFetch('/api/admin/admins', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function updateAdminAccount(
-  uid: string,
-  payload: {
-    fullName: string;
-    department: string;
-    program: string;
-    phone: string;
-    role: UserRole;
-  },
-): Promise<{ user: UserProfile }> {
-  return sessionApiFetch(`/api/admin/admins/${encodeURIComponent(uid)}`, {
-    method: 'PATCH',
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function setAdminStatus(uid: string, isActive: boolean): Promise<void> {
-  await sessionApiFetch(`/api/admin/admins/${encodeURIComponent(uid)}/status`, {
-    method: 'PATCH',
-    body: JSON.stringify({ isActive }),
-  });
-}
-
-export async function deleteAdminAccount(uid: string): Promise<void> {
-  await sessionApiFetch(`/api/admin/admins/${encodeURIComponent(uid)}`, {
-    method: 'DELETE',
-  });
+  const path = 'users';
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(200)));
+    return snap.docs
+      .map((d) => d.data() as UserProfile)
+      .filter(
+        (u) =>
+          u.role === 'admin' ||
+          u.role === 'super_admin' ||
+          u.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL,
+      )
+      .map((u) =>
+        u.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL
+          ? { ...u, role: 'super_admin' as const }
+          : u,
+      )
+      .sort((a, b) => {
+        if (a.role === 'super_admin' && b.role !== 'super_admin') return -1;
+        if (b.role === 'super_admin' && a.role !== 'super_admin') return 1;
+        return toMillis(a.createdAt) - toMillis(b.createdAt);
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
 }
 
 export async function createDepartmentByAdmin(payload: {
@@ -521,8 +788,28 @@ export async function updateDepartmentByAdmin(
 }
 
 export async function fetchAdminAuditLogs(actionType = 'All'): Promise<AdminAuditLogRecord[]> {
-  const qs = actionType && actionType !== 'All' ? `?actionType=${encodeURIComponent(actionType)}` : '';
-  return sessionApiFetch<AdminAuditLogRecord[]>(`/api/admin/audit-logs${qs}`);
+  if (isUsingSessionApi()) {
+    const qs =
+      actionType && actionType !== 'All' ? `?actionType=${encodeURIComponent(actionType)}` : '';
+    return sessionApiFetch<AdminAuditLogRecord[]>(`/api/admin/audit-logs${qs}`);
+  }
+
+  const path = 'auditLogs';
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(200)));
+    const rows = snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<AdminAuditLogRecord, 'id'>),
+      }))
+      .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+    if (actionType && actionType !== 'All') {
+      return rows.filter((r) => r.actionType === actionType);
+    }
+    return rows;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
 }
 
 export async function fetchAdminSettings(): Promise<SystemSettingsRecord> {
@@ -534,6 +821,7 @@ export async function updateAdminSettings(
     portalName: string;
     allowStudentRegistration: boolean;
     allowComplaintAttachments: boolean;
+    allowAdminComplaintDelete: boolean;
     defaultSlaHours: number;
     portalAnnouncement: string;
   }>,
@@ -624,10 +912,12 @@ export async function findComplaintByTrackingId(
     const snap = await getDocs(q);
     if (snap.empty) return null;
     const d = snap.docs[0];
-    return {
+    const record = {
       id: d.id,
       ...(d.data() as Omit<ComplaintRecord, 'id'>),
     };
+    if (record.isDeleted || record.deletedAt) return null;
+    return record;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -673,37 +963,82 @@ export async function markAllNotificationsRead(ids: string[]): Promise<void> {
 export async function setStudentAdminRole(
   student: UserProfile,
   grantAdmin: boolean,
-  role?: UserRole,
-): Promise<void> {
+  context?: AdminActorContext,
+): Promise<{ ok: boolean; user: UserProfile; message: string }> {
   if (isUsingSessionApi()) {
-    await sessionApiFetch(`/api/admin/students/${encodeURIComponent(student.uid)}/role`, {
-      method: 'PATCH',
-      body: JSON.stringify({ grantAdmin, role }),
-    });
-    return;
+    return sessionApiFetch<{ ok: boolean; user: UserProfile; message: string }>(
+      `/api/admin/students/${encodeURIComponent(student.uid)}/role`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ grantAdmin, role: grantAdmin ? 'admin' : 'student' }),
+      },
+    );
   }
 
   const path = `admins/${student.uid}`;
   try {
+    const actor = resolveFirestoreActor(context);
+    if (
+      student.uid === actor.uid ||
+      student.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL ||
+      student.role === 'super_admin'
+    ) {
+      throw new Error('Cannot modify your own role or the primary Super Administrator account.');
+    }
+
     const adminRef = doc(db, 'admins', student.uid);
     const userRef = doc(db, 'users', student.uid);
+    const auditRef = doc(collection(db, 'auditLogs'));
+    const nextRole = grantAdmin ? ('admin' as const) : ('student' as const);
+
+    const batch = writeBatch(db);
     if (grantAdmin) {
-      await setDoc(adminRef, {
+      batch.set(adminRef, {
         uid: student.uid,
-        email: student.email,
+        email: student.email.trim().slice(0, 160),
         grantedAt: serverTimestamp(),
       });
-      await updateDoc(userRef, {
+      batch.update(userRef, {
         role: 'admin',
         updatedAt: serverTimestamp(),
       });
     } else {
-      await deleteDoc(adminRef);
-      await updateDoc(userRef, {
+      batch.delete(adminRef);
+      batch.update(userRef, {
         role: 'student',
         updatedAt: serverTimestamp(),
       });
     }
+
+    batch.set(auditRef, {
+      adminUid: actor.uid,
+      adminName: actor.name,
+      adminEmail: actor.email,
+      actionType: 'ADMIN_ROLE_CHANGED',
+      targetType: 'admin',
+      targetId: student.uid,
+      targetLabel: `${student.fullName} (${student.email})`.slice(0, 200),
+      previousValues: JSON.stringify({
+        role: student.role,
+        studentId: student.studentId,
+      }).slice(0, 4000),
+      updatedValues: JSON.stringify({
+        role: nextRole,
+        studentId: student.studentId,
+        action: grantAdmin ? 'promoted_to_admin' : 'revoked_admin_access',
+      }).slice(0, 4000),
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+
+    return {
+      ok: true,
+      user: { ...student, role: nextRole },
+      message: grantAdmin
+        ? `${student.fullName} has been promoted to Admin. Their existing account now has Admin access.`
+        : `Admin access removed for ${student.fullName}. Their role is back to Student with account and complaint history preserved.`,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

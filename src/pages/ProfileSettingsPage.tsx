@@ -38,6 +38,7 @@ interface ProfileSettingsPageProps {
   canEditFirestoreProfile: boolean;
   onProfileSaved: (updated: UserProfile) => void;
   onNavigate: (view: AppView) => void;
+  onDataRefresh?: () => void;
 }
 
 const PREFS_KEY = 'kust_campus_care_prefs';
@@ -57,6 +58,7 @@ export function ProfileSettingsPage({
   canEditFirestoreProfile,
   onProfileSaved,
   onNavigate,
+  onDataRefresh,
 }: ProfileSettingsPageProps) {
   const canEditProfile = isSessionAuth || canEditFirestoreProfile;
 
@@ -102,6 +104,7 @@ export function ProfileSettingsPage({
   const [portalName, setPortalName] = useState('KUST Campus Care');
   const [allowStudentRegistration, setAllowStudentRegistration] = useState(true);
   const [allowComplaintAttachments, setAllowComplaintAttachments] = useState(true);
+  const [allowAdminComplaintDelete, setAllowAdminComplaintDelete] = useState(false);
   const [defaultSlaHours, setDefaultSlaHours] = useState(48);
   const [portalAnnouncement, setPortalAnnouncement] = useState('');
   const [savingSystemSettings, setSavingSystemSettings] = useState(false);
@@ -127,6 +130,7 @@ export function ProfileSettingsPage({
         setPortalName(s.portalName || 'KUST Campus Care');
         setAllowStudentRegistration(s.allowStudentRegistration !== 'false');
         setAllowComplaintAttachments(s.allowComplaintAttachments !== 'false');
+        setAllowAdminComplaintDelete(s.allowAdminComplaintDelete === 'true');
         setDefaultSlaHours(Number(s.defaultSlaHours) || 48);
         setPortalAnnouncement(s.portalAnnouncement || '');
       })
@@ -252,9 +256,11 @@ export function ProfileSettingsPage({
         portalName: portalName.trim(),
         allowStudentRegistration,
         allowComplaintAttachments,
+        allowAdminComplaintDelete,
         defaultSlaHours,
         portalAnnouncement: portalAnnouncement.trim(),
       });
+      onDataRefresh?.();
       setSysSuccess('System configuration saved and recorded in Audit Logs.');
     } catch (err) {
       setSysError(formatErrorMessage(err, 'Unable to save system settings.'));
@@ -973,6 +979,24 @@ export function ProfileSettingsPage({
                     disabled={!isSuperAdmin}
                     onChange={(e) => setAllowComplaintAttachments(e.target.checked)}
                     className="w-4 h-4 shrink-0 accent-[#0B4F32]"
+                  />
+                </label>
+
+                <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-[#FFFBEB]/60 border border-[#FDE68A] cursor-pointer">
+                  <div>
+                    <span className="block text-xs font-semibold text-[#0F172A]">
+                      Authorize Standard Admins to Delete Complaints
+                    </span>
+                    <span className="block text-[11px] text-[#64748B] mt-0.5">
+                      When disabled, only Super Admins can delete complaints. Permanent deletion &amp; audit logs always remain Super Admin only.
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={allowAdminComplaintDelete}
+                    disabled={!isSuperAdmin}
+                    onChange={(e) => setAllowAdminComplaintDelete(e.target.checked)}
+                    className="w-4 h-4 mt-0.5 shrink-0 accent-[#0B4F32]"
                   />
                 </label>
 

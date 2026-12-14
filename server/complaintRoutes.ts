@@ -75,6 +75,10 @@ function mapComplaintRow(row: Record<string, unknown>) {
     attachmentUrl: row.attachment_url,
     attachmentName: row.attachment_name,
     deletedAt: row.deleted_at || '',
+    deletedBy: row.deleted_by || '',
+    deletedByName: row.deleted_by_name || '',
+    deletedByRole: row.deleted_by_role || '',
+    deleteReason: row.delete_reason || '',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -432,6 +436,14 @@ complaintRouter.get(
   },
 );
 
+// Explicit API bypass guard: students can never delete any complaint directly
+complaintRouter.delete('/complaints/:complaintId', (_req: SessionAuthedRequest, res: Response) => {
+  res.status(403).json({
+    detail: 'Students are not permitted to delete complaints. Only authorized administrators may archive or delete complaints.',
+    code: 'STUDENT_DELETE_FORBIDDEN',
+  });
+});
+
 complaintRouter.get('/notifications', (req: SessionAuthedRequest, res: Response) => {
   const user = req.sessionUser!;
   const rows = db
@@ -628,40 +640,71 @@ complaintRouter.patch(
   },
 );
 
+// List archived / soft-deleted complaints (Super Admin ONLY)
+complaintRouter.get(
+  '/admin/complaints/deleted',
+  requireSessionSuperAdmin,
+  (_req: SessionAuthedRequest, res: Response) => {
+    const rows = db
+      .prepare(
+        "SELECT * FROM complaints WHERE deleted_at != '' ORDER BY deleted_at DESC LIMIT 300",
+      )
+      .all() as Record<string, unknown>[];
+    res.json(rows.map(mapComplaintRow));
+  },
+);
+
+// Soft-delete / archive complaint (Super Admin always; Admin ONLY when authorized by Super Admin)
 complaintRouter.delete(
   '/admin/complaints/:complaintId',
   requireSessionAdmin,
   (req: SessionAuthedRequest, res: Response) => {
     const admin = req.sessionUser!;
     const complaintId = String(req.params.complaintId || '').trim();
+    const body = (req.body || {}) as Record<string, unknown>;
+    const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : '';
+
+    // Enforce backend permission boundary: standard Admins require Super Admin authorization
+    if (!isSuperAdminUser(admin)) {
+      const settings = getSystemSettingsMap();
+      if (settings.allowAdminComplaintDelete !== 'true') {
+        res.status(403).json({
+          detail:
+            'Complaint deletion is currently disabled for standard Administrators. A Super Admin must enable this permission.',
+          code: 'ADMIN_DELETE_NOT_AUTHORIZED',
+        });
+        return;
+      }
+    }
 
     const existing = db
       .prepare("SELECT * FROM complaints WHERE id = ? AND deleted_at = ''")
       .get(complaintId) as Record<string, unknown> | undefined;
 
     if (!existing) {
-      res.status(404).json({ detail: 'Complaint not found.' });
+      res.status(404).json({ detail: 'Active complaint not found.' });
       return;
     }
 
     const nowIso = new Date().toISOString();
+    const actorRoleLabel = isSuperAdminUser(admin) ? 'super_admin' : admin.role;
     db.exec('BEGIN IMMEDIATE;');
     try {
-      // Safe archival soft-delete preserves complaint_updates and audit integrity without cascading loss
-      db.prepare('UPDATE complaints SET deleted_at = ?, deleted_by = ?, updated_at = ? WHERE id = ?').run(
-        nowIso,
-        admin.uid,
-        nowIso,
-        complaintId,
-      );
+      // Safe archival soft-delete preserves complaint_updates, notifications & audit integrity
+      db.prepare(
+        `UPDATE complaints
+         SET deleted_at = ?, deleted_by = ?, deleted_by_name = ?, deleted_by_role = ?, delete_reason = ?, updated_at = ?
+         WHERE id = ?`,
+      ).run(nowIso, admin.uid, admin.full_name, actorRoleLabel, reason, nowIso, complaintId);
 
       recordAdminAuditLog({
         admin,
         actionType: 'COMPLAINT_DELETED',
         targetType: 'complaint',
         targetId: complaintId,
-        targetLabel: String(existing.tracking_id),
+        targetLabel: `${String(existing.tracking_id)} — ${String(existing.title)}`,
         previousValues: {
+          complaintId,
           trackingId: existing.tracking_id,
           title: existing.title,
           studentName: existing.student_name,
@@ -669,7 +712,16 @@ complaintRouter.delete(
           status: existing.status,
           category: existing.category,
         },
-        updatedValues: { deletedAt: nowIso },
+        updatedValues: {
+          complaintId,
+          trackingId: existing.tracking_id,
+          deletedBy: admin.full_name,
+          deletedByEmail: admin.email,
+          deletedByRole: actorRoleLabel,
+          deletedAt: nowIso,
+          state: 'archived_soft_deleted',
+          ...(reason ? { reason } : {}),
+        },
       });
 
       db.exec('COMMIT;');
@@ -683,7 +735,204 @@ complaintRouter.delete(
       return;
     }
 
-    res.json({ ok: true, message: 'Complaint safely archived and removed from active queue.' });
+    res.json({
+      ok: true,
+      complaintId,
+      trackingId: String(existing.tracking_id),
+      deletedAt: nowIso,
+      message: `Complaint ${String(existing.tracking_id)} ("${String(existing.title)}") was deleted and moved to the recovery archive.`,
+    });
+  },
+);
+
+// Restore soft-deleted complaint (Super Admin ONLY)
+complaintRouter.post(
+  '/admin/complaints/:complaintId/restore',
+  requireSessionSuperAdmin,
+  (req: SessionAuthedRequest, res: Response) => {
+    const actor = req.sessionUser!;
+    const complaintId = String(req.params.complaintId || '').trim();
+    const body = (req.body || {}) as Record<string, unknown>;
+    const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : '';
+
+    const existing = db
+      .prepare("SELECT * FROM complaints WHERE id = ? AND deleted_at != ''")
+      .get(complaintId) as Record<string, unknown> | undefined;
+
+    if (!existing) {
+      res.status(404).json({ detail: 'Archived complaint not found.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const updateId = `upd_${crypto.randomUUID().replace(/-/g, '')}`;
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      db.prepare(
+        `UPDATE complaints
+         SET deleted_at = '', deleted_by = '', deleted_by_name = '', deleted_by_role = '', delete_reason = '', updated_at = ?
+         WHERE id = ?`,
+      ).run(nowIso, complaintId);
+
+      db.prepare(
+        `INSERT INTO complaint_updates (
+          id, complaint_id, actor_uid, actor_name, actor_role,
+          old_status, new_status, department_name, remarks, created_at
+        ) VALUES (?, ?, ?, ?, 'admin', ?, ?, ?, ?, ?)`,
+      ).run(
+        updateId,
+        complaintId,
+        actor.uid,
+        actor.full_name,
+        String(existing.status),
+        String(existing.status),
+        String(existing.assigned_department_name || ''),
+        reason
+          ? `Complaint restored from archive by Super Admin. Note: ${reason}`
+          : 'Complaint restored from archive by Super Admin.',
+        nowIso,
+      );
+
+      recordAdminAuditLog({
+        admin: actor,
+        actionType: 'COMPLAINT_RESTORED',
+        targetType: 'complaint',
+        targetId: complaintId,
+        targetLabel: `${String(existing.tracking_id)} — ${String(existing.title)}`,
+        previousValues: {
+          complaintId,
+          trackingId: existing.tracking_id,
+          title: existing.title,
+          studentName: existing.student_name,
+          deletedAt: existing.deleted_at,
+          deletedByName: existing.deleted_by_name || existing.deleted_by,
+        },
+        updatedValues: {
+          complaintId,
+          trackingId: existing.tracking_id,
+          restoredBy: actor.full_name,
+          restoredAt: nowIso,
+          status: existing.status,
+          ...(reason ? { reason } : {}),
+        },
+      });
+
+      db.exec('COMMIT;');
+    } catch {
+      try {
+        db.exec('ROLLBACK;');
+      } catch {
+        // ignore
+      }
+      res.status(500).json({ detail: 'Failed to restore complaint.' });
+      return;
+    }
+
+    const restored = db
+      .prepare('SELECT * FROM complaints WHERE id = ?')
+      .get(complaintId) as Record<string, unknown>;
+
+    res.json({
+      ok: true,
+      complaint: mapComplaintRow(restored),
+      message: `Complaint ${String(existing.tracking_id)} has been restored to the active queue.`,
+    });
+  },
+);
+
+// Permanently purge an archived complaint and related child records (Super Admin ONLY, explicitly authorized)
+complaintRouter.delete(
+  '/admin/complaints/:complaintId/permanent',
+  requireSessionSuperAdmin,
+  (req: SessionAuthedRequest, res: Response) => {
+    const actor = req.sessionUser!;
+    const complaintId = String(req.params.complaintId || '').trim();
+    const body = (req.body || {}) as Record<string, unknown>;
+
+    const existing = db
+      .prepare("SELECT * FROM complaints WHERE id = ? AND deleted_at != ''")
+      .get(complaintId) as Record<string, unknown> | undefined;
+
+    if (!existing) {
+      res.status(404).json({
+        detail:
+          'Archived complaint not found. Complaints must be soft-deleted/archived before permanent removal.',
+      });
+      return;
+    }
+
+    const expectedTrackingId = String(existing.tracking_id).trim().toUpperCase();
+    const providedConfirmation =
+      typeof body.confirmationTrackingId === 'string'
+        ? body.confirmationTrackingId.trim().toUpperCase()
+        : '';
+
+    if (body.confirmPermanent !== true || providedConfirmation !== expectedTrackingId) {
+      res.status(400).json({
+        detail: `Permanent deletion requires explicit authorization and confirmation of tracking ID "${expectedTrackingId}".`,
+        code: 'PERMANENT_DELETE_CONFIRMATION_REQUIRED',
+      });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      const updatesCountRow = db
+        .prepare('SELECT COUNT(*) AS cnt FROM complaint_updates WHERE complaint_id = ?')
+        .get(complaintId) as { cnt: number };
+      const notifsCountRow = db
+        .prepare('SELECT COUNT(*) AS cnt FROM notifications WHERE complaint_id = ?')
+        .get(complaintId) as { cnt: number };
+
+      // Safely remove dependent child rows inside the transaction before deleting parent complaint
+      db.prepare('DELETE FROM complaint_updates WHERE complaint_id = ?').run(complaintId);
+      db.prepare('DELETE FROM notifications WHERE complaint_id = ?').run(complaintId);
+      db.prepare('DELETE FROM complaints WHERE id = ?').run(complaintId);
+
+      recordAdminAuditLog({
+        admin: actor,
+        actionType: 'COMPLAINT_PERMANENTLY_DELETED',
+        targetType: 'complaint',
+        targetId: complaintId,
+        targetLabel: `${String(existing.tracking_id)} — ${String(existing.title)}`,
+        previousValues: {
+          complaintId,
+          trackingId: existing.tracking_id,
+          title: existing.title,
+          studentName: existing.student_name,
+          studentEmail: existing.student_email,
+          status: existing.status,
+          category: existing.category,
+          originallyDeletedAt: existing.deleted_at,
+          originallyDeletedBy: existing.deleted_by_name || existing.deleted_by,
+        },
+        updatedValues: {
+          permanentlyDeletedBy: actor.full_name,
+          permanentlyDeletedByEmail: actor.email,
+          permanentlyDeletedAt: nowIso,
+          removedTimelineEntries: updatesCountRow.cnt,
+          removedNotifications: notifsCountRow.cnt,
+        },
+      });
+
+      db.exec('COMMIT;');
+    } catch {
+      try {
+        db.exec('ROLLBACK;');
+      } catch {
+        // ignore
+      }
+      res.status(500).json({ detail: 'Failed to permanently delete complaint.' });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      complaintId,
+      trackingId: expectedTrackingId,
+      message: `Complaint ${expectedTrackingId} and its related records were permanently deleted.`,
+    });
   },
 );
 
@@ -1156,7 +1405,7 @@ complaintRouter.post(
 );
 
 // ---------------------------------------------------------------------------
-// Super Admin Account & Role Management (/api/admin/admins*)
+// Super Admin One-Click Role Management (Promote Student <-> Admin)
 // ---------------------------------------------------------------------------
 complaintRouter.get(
   '/admin/admins',
@@ -1164,268 +1413,21 @@ complaintRouter.get(
   (_req: SessionAuthedRequest, res: Response) => {
     const rows = db
       .prepare(
-        "SELECT * FROM users WHERE role IN ('admin', 'super_admin') AND deleted_at = '' ORDER BY created_at ASC",
+        "SELECT * FROM users WHERE role IN ('admin', 'super_admin') AND deleted_at = '' AND removed_at = '' ORDER BY CASE WHEN role = 'super_admin' THEN 0 ELSE 1 END, created_at ASC",
       )
       .all() as unknown as DbUserRow[];
-    res.json(rows.map(sanitizeUserForClient));
-  },
-);
-
-complaintRouter.post(
-  '/admin/admins',
-  requireSessionSuperAdmin,
-  async (req: SessionAuthedRequest, res: Response) => {
-    const actor = req.sessionUser!;
-    const body = (req.body || {}) as Record<string, unknown>;
-    const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
-    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-    const staffId = typeof body.staffId === 'string' ? body.staffId.trim() : '';
-    const department =
-      typeof body.department === 'string' && body.department.trim()
-        ? body.department.trim().slice(0, 120)
-        : 'Central Administration';
-    const program =
-      typeof body.program === 'string' && body.program.trim()
-        ? body.program.trim().slice(0, 120)
-        : 'University Administration';
-    const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 30) : '';
-    const role: DbUserRole = body.role === 'super_admin' ? 'super_admin' : 'admin';
-    const password = typeof body.password === 'string' ? body.password : '';
-
-    if (fullName.length < 2 || fullName.length > 120) {
-      res.status(400).json({ detail: 'Full name must be between 2 and 120 characters.' });
-      return;
-    }
-    if (!EMAIL_REGEX.test(email) || email.length > 160) {
-      res.status(400).json({ detail: 'Please enter a valid email address.' });
-      return;
-    }
-    if (staffId.length < 2 || staffId.length > 40) {
-      res.status(400).json({ detail: 'Staff / Admin ID must be between 2 and 40 characters.' });
-      return;
-    }
-    if (password.length < 8 || password.length > 128) {
-      res.status(400).json({ detail: 'Initial password must be between 8 and 128 characters.' });
-      return;
-    }
-
-    const emailConflict = db
-      .prepare('SELECT id FROM users WHERE lower(email) = ?')
-      .get(email) as { id: number } | undefined;
-    if (emailConflict) {
-      res.status(409).json({ detail: 'An account with this email already exists.' });
-      return;
-    }
-    const idConflict = db
-      .prepare('SELECT id FROM users WHERE lower(student_id) = ?')
-      .get(staffId.toLowerCase()) as { id: number } | undefined;
-    if (idConflict) {
-      res.status(409).json({ detail: 'An account with this Staff / Student ID already exists.' });
-      return;
-    }
-
-    const hash = await bcrypt.hash(password, 12);
-    const uid = `adm_${crypto.randomUUID().replace(/-/g, '')}`;
-    const nowIso = new Date().toISOString();
-
-    db.prepare(
-      `INSERT INTO users (
-        uid, full_name, email, student_id, program, department, semester, phone, avatar_url,
-        password_hash, email_verified, role, is_active, deleted_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, '', ?, '', ?, 1, ?, 1, '', ?, ?)`,
-    ).run(uid, fullName, email, staffId, program, department, phone, hash, role, nowIso, nowIso);
-
-    recordAdminAuditLog({
-      admin: actor,
-      actionType: 'ADMIN_CREATED',
-      targetType: 'admin',
-      targetId: uid,
-      targetLabel: `${fullName} (${email})`,
-      updatedValues: { fullName, email, staffId, department, role },
-    });
-
-    const created = db.prepare('SELECT * FROM users WHERE uid = ?').get(uid) as unknown as DbUserRow;
-    res.status(201).json({ user: sanitizeUserForClient(created) });
-  },
-);
-
-complaintRouter.patch(
-  '/admin/admins/:uid',
-  requireSessionSuperAdmin,
-  (req: SessionAuthedRequest, res: Response) => {
-    const actor = req.sessionUser!;
-    const uid = String(req.params.uid || '').trim();
-    const body = (req.body || {}) as Record<string, unknown>;
-
-    const target = db
-      .prepare("SELECT * FROM users WHERE uid = ? AND deleted_at = ''")
-      .get(uid) as DbUserRow | undefined;
-
-    if (!target || !isAdminRole(target.role)) {
-      res.status(404).json({ detail: 'Administrator account not found.' });
-      return;
-    }
-
-    const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : target.full_name;
-    const department =
-      typeof body.department === 'string' ? body.department.trim() : target.department;
-    const program = typeof body.program === 'string' ? body.program.trim() : target.program;
-    const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 30) : target.phone;
-    const nextRole: DbUserRole =
-      body.role === 'super_admin' || body.role === 'admin' || body.role === 'student'
-        ? body.role
-        : target.role;
-
-    if (fullName.length < 2 || fullName.length > 120) {
-      res.status(400).json({ detail: 'Full name must be between 2 and 120 characters.' });
-      return;
-    }
-
-    // Safeguards for primary super admin & last active super_admin
-    if (nextRole !== target.role) {
-      if (target.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL || target.uid === actor.uid) {
-        res.status(400).json({
-          detail: 'Cannot demote your own account or the primary Super Administrator.',
-        });
-        return;
-      }
-      if (target.role === 'super_admin' && countActiveSuperAdmins() <= 1) {
-        res.status(400).json({
-          detail: 'Cannot demote the last active Super Administrator.',
-        });
-        return;
-      }
-    }
-
-    const nowIso = new Date().toISOString();
-    db.prepare(
-      `UPDATE users SET full_name = ?, department = ?, program = ?, phone = ?, role = ?, updated_at = ? WHERE uid = ?`,
-    ).run(fullName, department, program, phone, nextRole, nowIso, uid);
-
-    recordAdminAuditLog({
-      admin: actor,
-      actionType: nextRole !== target.role ? 'ADMIN_ROLE_CHANGED' : 'ADMIN_UPDATED',
-      targetType: 'admin',
-      targetId: uid,
-      targetLabel: `${fullName} (${target.email})`,
-      previousValues: {
-        fullName: target.full_name,
-        department: target.department,
-        program: target.program,
-        role: target.role,
-      },
-      updatedValues: { fullName, department, program, role: nextRole },
-    });
-
-    const updated = db.prepare('SELECT * FROM users WHERE uid = ?').get(uid) as unknown as DbUserRow;
-    res.json({ ok: true, user: sanitizeUserForClient(updated) });
-  },
-);
-
-complaintRouter.patch(
-  '/admin/admins/:uid/status',
-  requireSessionSuperAdmin,
-  (req: SessionAuthedRequest, res: Response) => {
-    const actor = req.sessionUser!;
-    const uid = String(req.params.uid || '').trim();
-    const body = (req.body || {}) as Record<string, unknown>;
-    const isActive = Boolean(body.isActive);
-
-    const target = db
-      .prepare("SELECT * FROM users WHERE uid = ? AND deleted_at = ''")
-      .get(uid) as DbUserRow | undefined;
-
-    if (!target || !isAdminRole(target.role)) {
-      res.status(404).json({ detail: 'Administrator account not found.' });
-      return;
-    }
-
-    if (!isActive) {
-      if (target.uid === actor.uid || target.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) {
-        res.status(400).json({
-          detail: 'Cannot deactivate your own account or the primary Super Administrator.',
-        });
-        return;
-      }
-      if (target.role === 'super_admin' && countActiveSuperAdmins() <= 1) {
-        res.status(400).json({
-          detail: 'Cannot deactivate the last active Super Administrator.',
-        });
-        return;
-      }
-    }
-
-    const nowIso = new Date().toISOString();
-    db.prepare('UPDATE users SET is_active = ?, updated_at = ? WHERE uid = ?').run(
-      isActive ? 1 : 0,
-      nowIso,
-      uid,
+    const countRows = db
+      .prepare(
+        "SELECT student_uid, COUNT(*) AS cnt FROM complaints WHERE deleted_at = '' GROUP BY student_uid",
+      )
+      .all() as { student_uid: string; cnt: number }[];
+    const countMap = new Map(countRows.map((c) => [c.student_uid, c.cnt]));
+    res.json(
+      rows.map((u) => ({
+        ...sanitizeUserForClient(u),
+        complaintCount: countMap.get(u.uid) || 0,
+      })),
     );
-    if (!isActive) {
-      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(target.id);
-    }
-
-    recordAdminAuditLog({
-      admin: actor,
-      actionType: isActive ? 'ADMIN_ACTIVATED' : 'ADMIN_DEACTIVATED',
-      targetType: 'admin',
-      targetId: uid,
-      targetLabel: `${target.full_name} (${target.email})`,
-      previousValues: { isActive: target.is_active === 1 },
-      updatedValues: { isActive },
-    });
-
-    res.json({ ok: true });
-  },
-);
-
-complaintRouter.delete(
-  '/admin/admins/:uid',
-  requireSessionSuperAdmin,
-  (req: SessionAuthedRequest, res: Response) => {
-    const actor = req.sessionUser!;
-    const uid = String(req.params.uid || '').trim();
-
-    const target = db
-      .prepare("SELECT * FROM users WHERE uid = ? AND deleted_at = ''")
-      .get(uid) as DbUserRow | undefined;
-
-    if (!target || !isAdminRole(target.role)) {
-      res.status(404).json({ detail: 'Administrator account not found.' });
-      return;
-    }
-    if (target.uid === actor.uid || target.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) {
-      res.status(400).json({
-        detail: 'Cannot delete your own account or the primary Super Administrator.',
-      });
-      return;
-    }
-    if (target.role === 'super_admin' && countActiveSuperAdmins() <= 1) {
-      res.status(400).json({
-        detail: 'Cannot delete the last active Super Administrator.',
-      });
-      return;
-    }
-
-    const nowIso = new Date().toISOString();
-    db.prepare('UPDATE users SET is_active = 0, deleted_at = ?, updated_at = ? WHERE uid = ?').run(
-      nowIso,
-      nowIso,
-      uid,
-    );
-    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(target.id);
-
-    recordAdminAuditLog({
-      admin: actor,
-      actionType: 'ADMIN_DELETED',
-      targetType: 'admin',
-      targetId: uid,
-      targetLabel: `${target.full_name} (${target.email})`,
-      previousValues: { email: target.email, role: target.role },
-      updatedValues: { deletedAt: nowIso },
-    });
-
-    res.json({ ok: true });
   },
 );
 
@@ -1436,60 +1438,119 @@ complaintRouter.patch(
     const currentAdmin = req.sessionUser!;
     const targetUid = String(req.params.uid || '').trim();
     const body = (req.body || {}) as Record<string, unknown>;
-    const grantAdmin = Boolean(body.grantAdmin);
-    const requestedRole: DbUserRole =
-      body.role === 'super_admin'
-        ? 'super_admin'
-        : grantAdmin
-          ? 'admin'
-          : 'student';
+    const grantAdmin =
+      typeof body.grantAdmin === 'boolean'
+        ? body.grantAdmin
+        : body.role === 'admin';
+    const requestedRole: DbUserRole = grantAdmin ? 'admin' : 'student';
 
     const target = db
-      .prepare("SELECT * FROM users WHERE uid = ? AND deleted_at = ''")
+      .prepare("SELECT * FROM users WHERE uid = ? AND deleted_at = '' AND removed_at = ''")
       .get(targetUid) as DbUserRow | undefined;
 
     if (!target) {
-      res.status(404).json({ detail: 'User not found.' });
+      res.status(404).json({ detail: 'Active registered user not found.' });
       return;
     }
+
+    const accountStatus = resolveUserAccountStatus(target);
+    if (accountStatus === 'removed') {
+      res.status(400).json({ detail: 'Removed student accounts cannot be promoted to Admin.' });
+      return;
+    }
+    if (grantAdmin && accountStatus === 'suspended') {
+      res.status(400).json({ detail: 'Activate this suspended account before promoting to Admin.' });
+      return;
+    }
+
     if (
       target.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL ||
       target.uid === currentAdmin.uid
     ) {
-      res.status(400).json({ detail: 'Cannot modify primary administrator or own role.' });
-      return;
-    }
-    if (target.role === 'super_admin' && requestedRole !== 'super_admin' && countActiveSuperAdmins() <= 1) {
-      res.status(400).json({ detail: 'Cannot demote the last active Super Administrator.' });
+      res.status(400).json({
+        detail: 'Cannot modify your own role or the primary Super Administrator account.',
+      });
       return;
     }
 
-    db.prepare('UPDATE users SET role = ?, updated_at = ? WHERE uid = ?').run(
-      requestedRole,
-      new Date().toISOString(),
-      targetUid,
-    );
+    if (target.role === 'super_admin' && countActiveSuperAdmins() <= 1) {
+      res.status(400).json({
+        detail: 'Cannot demote the last active Super Administrator account.',
+      });
+      return;
+    }
 
-    recordAdminAuditLog({
-      admin: currentAdmin,
-      actionType: 'ADMIN_ROLE_CHANGED',
-      targetType: 'admin',
-      targetId: targetUid,
-      targetLabel: `${target.full_name} (${target.email})`,
-      previousValues: { role: target.role },
-      updatedValues: { role: requestedRole },
+    if (target.role === 'super_admin') {
+      res.status(403).json({
+        detail: 'Super Administrator accounts are protected and cannot be demoted here.',
+      });
+      return;
+    }
+
+    if (target.role === requestedRole) {
+      res.json({
+        ok: true,
+        user: sanitizeUserForClient(target),
+        message:
+          requestedRole === 'admin'
+            ? `${target.full_name} already has Admin access.`
+            : `${target.full_name} already has Student role.`,
+      });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      db.prepare('UPDATE users SET role = ?, updated_at = ? WHERE uid = ?').run(
+        requestedRole,
+        nowIso,
+        targetUid,
+      );
+
+      recordAdminAuditLog({
+        admin: currentAdmin,
+        actionType: 'ADMIN_ROLE_CHANGED',
+        targetType: 'admin',
+        targetId: targetUid,
+        targetLabel: `${target.full_name} (${target.email})`,
+        previousValues: { role: target.role, studentId: target.student_id },
+        updatedValues: {
+          role: requestedRole,
+          studentId: target.student_id,
+          action: requestedRole === 'admin' ? 'promoted_to_admin' : 'revoked_admin_access',
+        },
+      });
+
+      db.exec('COMMIT;');
+    } catch {
+      try {
+        db.exec('ROLLBACK;');
+      } catch {
+        // ignore
+      }
+      res.status(500).json({ detail: 'Failed to update user role.' });
+      return;
+    }
+
+    const updated = db.prepare('SELECT * FROM users WHERE uid = ?').get(targetUid) as unknown as DbUserRow;
+    res.json({
+      ok: true,
+      user: sanitizeUserForClient(updated),
+      message:
+        requestedRole === 'admin'
+          ? `${target.full_name} has been promoted to Admin. Their existing account now has Admin access.`
+          : `Admin access removed for ${target.full_name}. Their role is back to Student with account and complaint history preserved.`,
     });
-
-    res.json({ ok: true });
   },
 );
 
 // ---------------------------------------------------------------------------
-// Immutable Admin Activity Logs & Permitted System Settings
+// Immutable Admin Activity Logs (Super Admin ONLY) & Permitted System Settings
 // ---------------------------------------------------------------------------
 complaintRouter.get(
   '/admin/audit-logs',
-  requireSessionAdmin,
+  requireSessionSuperAdmin,
   (req: SessionAuthedRequest, res: Response) => {
     const actionType = typeof req.query.actionType === 'string' ? req.query.actionType.trim() : '';
     const limitParam = Math.min(200, Math.max(10, Number(req.query.limit) || 100));
@@ -1534,6 +1595,9 @@ complaintRouter.patch(
     if (body.allowComplaintAttachments !== undefined) {
       updates.allowComplaintAttachments = body.allowComplaintAttachments ? 'true' : 'false';
     }
+    if (body.allowAdminComplaintDelete !== undefined) {
+      updates.allowAdminComplaintDelete = body.allowAdminComplaintDelete ? 'true' : 'false';
+    }
     if (body.defaultSlaHours !== undefined) {
       const sla = Number(body.defaultSlaHours);
       if (!Number.isInteger(sla) || sla < 1 || sla > 720) {
@@ -1555,19 +1619,42 @@ complaintRouter.patch(
          updated_by = excluded.updated_by,
          updated_at = excluded.updated_at`,
     );
-    for (const [k, v] of Object.entries(updates)) {
-      stmt.run(k, v, actor.uid, nowIso);
-    }
 
-    recordAdminAuditLog({
-      admin: actor,
-      actionType: 'SETTINGS_UPDATED',
-      targetType: 'system',
-      targetId: 'system_settings',
-      targetLabel: 'Portal Settings',
-      previousValues: previous,
-      updatedValues: updates,
-    });
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      for (const [k, v] of Object.entries(updates)) {
+        stmt.run(k, v, actor.uid, nowIso);
+      }
+
+      const isPermissionOnly =
+        Object.keys(updates).length === 1 && updates.allowAdminComplaintDelete !== undefined;
+
+      recordAdminAuditLog({
+        admin: actor,
+        actionType: isPermissionOnly ? 'ADMIN_DELETE_PERMISSION_UPDATED' : 'SETTINGS_UPDATED',
+        targetType: 'system',
+        targetId: isPermissionOnly ? 'allowAdminComplaintDelete' : 'system_settings',
+        targetLabel: isPermissionOnly
+          ? `Admin Complaint Delete Permission: ${updates.allowAdminComplaintDelete === 'true' ? 'ENABLED' : 'DISABLED'}`
+          : 'Portal Settings',
+        previousValues: isPermissionOnly
+          ? { allowAdminComplaintDelete: previous.allowAdminComplaintDelete === 'true' }
+          : previous,
+        updatedValues: isPermissionOnly
+          ? { allowAdminComplaintDelete: updates.allowAdminComplaintDelete === 'true' }
+          : updates,
+      });
+
+      db.exec('COMMIT;');
+    } catch {
+      try {
+        db.exec('ROLLBACK;');
+      } catch {
+        // ignore
+      }
+      res.status(500).json({ detail: 'Failed to update system settings.' });
+      return;
+    }
 
     res.json(getSystemSettingsMap());
   },

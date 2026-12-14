@@ -122,6 +122,9 @@ db.exec(`
     attachment_name TEXT NOT NULL DEFAULT '',
     deleted_at TEXT NOT NULL DEFAULT '',
     deleted_by TEXT NOT NULL DEFAULT '',
+    deleted_by_name TEXT NOT NULL DEFAULT '',
+    deleted_by_role TEXT NOT NULL DEFAULT '',
+    delete_reason TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -215,6 +218,21 @@ ensureColumn(
   'complaints',
   'deleted_by',
   "ALTER TABLE complaints ADD COLUMN deleted_by TEXT NOT NULL DEFAULT ''",
+);
+ensureColumn(
+  'complaints',
+  'deleted_by_name',
+  "ALTER TABLE complaints ADD COLUMN deleted_by_name TEXT NOT NULL DEFAULT ''",
+);
+ensureColumn(
+  'complaints',
+  'deleted_by_role',
+  "ALTER TABLE complaints ADD COLUMN deleted_by_role TEXT NOT NULL DEFAULT ''",
+);
+ensureColumn(
+  'complaints',
+  'delete_reason',
+  "ALTER TABLE complaints ADD COLUMN delete_reason TEXT NOT NULL DEFAULT ''",
 );
 
 // Safely normalize any pre-existing soft-deleted or deactivated rows
@@ -314,6 +332,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   portalName: 'KUST Campus Care',
   allowStudentRegistration: 'true',
   allowComplaintAttachments: 'true',
+  allowAdminComplaintDelete: 'true',
   defaultSlaHours: '48',
   portalAnnouncement: '',
 };
@@ -324,6 +343,10 @@ const seedSettingStmt = db.prepare(`
 for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
   seedSettingStmt.run(k, v, seedTime);
 }
+// Upgrade default system-seeded value so standard Admins have complaint delete permission unless Super Admin explicitly disabled it
+db.prepare(
+  "UPDATE system_settings SET setting_value = 'true' WHERE setting_key = 'allowAdminComplaintDelete' AND updated_by = 'system' AND setting_value = 'false'",
+).run();
 
 export type DbUserRole = 'student' | 'admin' | 'super_admin';
 export type DbAccountStatus = 'active' | 'suspended' | 'removed';

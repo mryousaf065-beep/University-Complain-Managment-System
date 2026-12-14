@@ -228,6 +228,34 @@
           "minLength": 0,
           "maxLength": 200
         },
+        "isDeleted": {
+          "type": "boolean"
+        },
+        "deletedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "deletedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "deletedByName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "deletedByRole": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "deleteReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -374,6 +402,76 @@
         "isRead",
         "createdAt"
       ]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable administrative security audit log for complaint deletion, restoration, permanent purge, and admin actions. Readable only by Super Admin.",
+      "type": "object",
+      "properties": {
+        "adminUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "adminEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "actionType": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["complaint", "student", "admin", "department", "system"]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "previousValues": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4000
+        },
+        "updatedValues": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "adminUid",
+        "adminName",
+        "adminEmail",
+        "actionType",
+        "targetType",
+        "targetId",
+        "targetLabel",
+        "previousValues",
+        "updatedValues",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -400,6 +498,10 @@
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/Notification" },
       "description": "Real-time notifications scoped to recipientUid."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable audit logs created by admins/super admins and readable strictly by Super Admin."
     }
   }
 }

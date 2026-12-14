@@ -210,9 +210,30 @@ export const OPENAPI_SPEC = {
         responses: { '200': { description: 'Complaint updated and logged' } },
       },
       delete: {
-        summary: 'Admin: Safely archive/soft-delete a complaint with audit log',
+        summary: 'Super Admin (or authorized Admin): Safely archive/soft-delete a complaint inside a transaction with audit log',
         tags: ['Admin'],
-        responses: { '200': { description: 'Complaint archived' } },
+        responses: { '200': { description: 'Complaint archived' }, '403': { description: 'Deletion not authorized for this role' } },
+      },
+    },
+    '/api/admin/complaints/deleted': {
+      get: {
+        summary: 'Super Admin: List archived/soft-deleted complaints for recovery or purge',
+        tags: ['Super Admin'],
+        responses: { '200': { description: 'Array of soft-deleted complaints' } },
+      },
+    },
+    '/api/admin/complaints/{complaintId}/restore': {
+      post: {
+        summary: 'Super Admin: Restore a soft-deleted complaint back to active status',
+        tags: ['Super Admin'],
+        responses: { '200': { description: 'Complaint restored' } },
+      },
+    },
+    '/api/admin/complaints/{complaintId}/permanent': {
+      delete: {
+        summary: 'Super Admin: Explicitly authorized permanent deletion of an archived complaint and related records',
+        tags: ['Super Admin'],
+        responses: { '200': { description: 'Complaint permanently deleted' } },
       },
     },
     '/api/admin/students': {
@@ -246,22 +267,24 @@ export const OPENAPI_SPEC = {
         responses: { '200': { description: 'Account activation updated' } },
       },
     },
+    '/api/admin/students/{uid}/role': {
+      patch: {
+        summary: 'Super Admin: One-click promote a student to Admin or revoke Admin access back to Student',
+        tags: ['Super Admin'],
+        responses: { '200': { description: 'User role updated' } },
+      },
+    },
     '/api/admin/admins': {
       get: {
-        summary: 'Super Admin: List administrator accounts',
+        summary: 'Super Admin: List current administrators and Super Admins',
         tags: ['Super Admin'],
         responses: { '200': { description: 'Administrator list' } },
-      },
-      post: {
-        summary: 'Super Admin: Create a new administrator account',
-        tags: ['Super Admin'],
-        responses: { '201': { description: 'Administrator account created' } },
       },
     },
     '/api/admin/audit-logs': {
       get: {
-        summary: 'Admin: Read immutable administrative activity logs',
-        tags: ['Audit'],
+        summary: 'Super Admin: Read immutable administrative activity and complaint deletion audit logs',
+        tags: ['Super Admin', 'Audit'],
         responses: { '200': { description: 'Chronological audit logs' } },
       },
     },
