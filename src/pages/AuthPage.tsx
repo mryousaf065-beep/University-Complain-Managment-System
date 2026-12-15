@@ -252,8 +252,26 @@ export function AuthPage({
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google sign in failed.';
-      setErrorBanner(msg);
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const rawMsg = err instanceof Error ? err.message : '';
+      if (code === 'auth/unauthorized-domain' || rawMsg.includes('auth/unauthorized-domain')) {
+        setErrorBanner(
+          'Google Sign-In is not yet enabled for this website domain. Please sign in with your Email & Password above, or ask the portal administrator to add this domain in Firebase Authentication Authorized Domains.',
+        );
+      } else if (code === 'auth/popup-closed-by-user') {
+        setErrorBanner('Google Sign-In window was closed before completing login. Please try again.');
+      } else if (code === 'auth/popup-blocked') {
+        setErrorBanner(
+          'Your browser blocked the Google Sign-In popup. Please allow popups for this site or sign in with Email & Password.',
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setErrorBanner('Network error while connecting to Google Sign-In. Please check your internet connection.');
+      } else {
+        setErrorBanner(rawMsg || 'Google sign in failed. Please try again.');
+      }
     } finally {
       setSigningInGoogle(false);
     }
